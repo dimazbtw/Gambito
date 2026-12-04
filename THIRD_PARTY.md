@@ -28,6 +28,16 @@ The engines are not modified: they are the official binaries of their releases.
   the style of the installer images and in the app's colours.
 - **Installer images** (`assets/setup/*.png`): by Gambito's author.
 
+## Boards, pieces and sounds made for Gambito
+
+These are Gambito's own work, under its GPL-3.0. Nothing in them was copied or traced from chess.com or any other site.
+
+- **Pieces "Gambito", "Wood" and "Gold"** (`assets/pieces/gambito/*.svg`): one original drawing, coloured in three
+  materials by `src/skin.rs`.
+- **Board textures** (`assets/boards/*.webp`: walnut, marble, onyx): made from noise by `scripts/make-boards.py`, with no
+  photographs.
+- **Sounds** (`src/sound.rs`): synthesised by the app; there are no recordings or samples.
+
 ## Data
 
 - **Openings** (`assets/openings/*.tsv`): [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings),
@@ -35,8 +45,8 @@ The engines are not modified: they are the official binaries of their releases.
 - **Puzzles** (`assets/puzzles.tsv.gz`): a selection of about 10,000 puzzles from the
   [Lichess puzzle database](https://database.lichess.org/#puzzles), public domain (CC0). Each puzzle keeps its id,
   position, solution, rating and themes.
-- **Pieces** (`assets/pieces/*.svg`): the "cburnett" set by Colin M. L. Burnett (Wikimedia Commons), licensed under
-  GPLv2+ (also BSD and GFDL), taken from the Lichess repository.
+- **Pieces, "Traditional"** (`assets/pieces/cburnett/*.svg`): the "cburnett" set by Colin M. L. Burnett (Wikimedia
+  Commons), licensed under GPLv2+ (also BSD and GFDL), taken from the Lichess repository.
 - **`assets/neo_silhouettes.txt` and `tests_data/`**: piece shapes (24×24 bits) and a screenshot, derived from a
   chess.com screenshot, used only so the screenshot reader recognises that piece style, and for a test. The original
   art belongs to chess.com. This project has no connection to that site. If the owner asks for removal, this file and

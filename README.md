@@ -20,8 +20,10 @@ lessons, play engines at any strength, and see where your games were won or lost
   queens and pairs.
 - **Import games** from your chess.com or Lichess profile, from any PGN, or from a **screenshot** of a board (just press `Ctrl+V`).
 - **7 engines** to choose from (Stockfish, Berserk, Obsidian, Koivisto, Alexandria, Caissa, Viridithas), plus any UCI engine.
-- **Feels like a real board**: move sounds, five board colours, promotion to any piece, drawing arrows and squares
-  with the right mouse button, and short, smooth animations you can turn off (they also follow Windows' own setting).
+- **Feels like a real board**: pieces you pick up and put down, three kinds of wooden sounds with a volume, eight boards
+  (walnut, marble and onyx among them) and four piece sets to mix as you like, promotion to any piece, drawing arrows and
+  squares with the right mouse button, and short, smooth animations you can turn off (they also follow Windows' own
+  setting).
 - **English and Portuguese**, light on your PC, and it updates itself.
 
 ## Install

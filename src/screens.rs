@@ -3,10 +3,11 @@
 //! Images are decoded the first time they are drawn, so they cost nothing until a page shows them.
 use crate::i18n::tl;
 use crate::train::{daily, today, LESSONS};
+use crate::skin::option_frame;
 use crate::*;
 use shakmaty::FromSetup;
 
-const PANEL_W: (f32, f32) = (380.0, 460.0);
+const PANEL_W: (f32, f32) = (360.0, 460.0);
 const SIDE: f32 = 232.0;
 const LINE2: Color32 = Color32::from_rgb(52, 52, 58);
 const ELEV: Color32 = Color32::from_rgb(27, 27, 31);
@@ -106,7 +107,7 @@ impl App {
         }
         self.toast_ui(ui, content);
         let t = self.time;
-        if self.anim.map_or(false, |a| t - a.t0 < ANIM_SECS + 0.05) || t - self.badge_t.1 < 0.35 || t - self.hints_t0 < 0.35 {
+        if t - self.hints_t0 < 0.35 {
             ui.ctx().request_repaint();
         }
     }
@@ -191,21 +192,21 @@ impl App {
     // ---------- the board screen ----------
 
     fn board_screen(&mut self, ui: &mut egui::Ui, content: Rect) {
-        let m = 24.0;
-        let panel_w = (content.width() * 0.36).clamp(PANEL_W.0, PANEL_W.1);
+        let m = 18.0;
+        let panel_w = (content.width() * 0.34).clamp(PANEL_W.0, PANEL_W.1);
         let panel = Rect::from_min_max(Pos2::new(content.right() - m - panel_w, content.top() + m), Pos2::new(content.right() - m, content.bottom() - m));
-        let area = Rect::from_min_max(Pos2::new(content.left() + 24.0, content.top() + 14.0), Pos2::new(panel.left() - 20.0, content.bottom() - 14.0));
+        let area = Rect::from_min_max(Pos2::new(content.left() + 18.0, content.top() + 12.0), Pos2::new(panel.left() - 18.0, content.bottom() - 12.0));
         self.board_column(ui, area);
         self.side_panel(ui, panel);
     }
 
     fn board_column(&mut self, ui: &mut egui::Ui, area: Rect) {
         let game = matches!(self.tab, 0 | 2);
-        let (bar_w, tool_w, gap, row_h) = (30.0, 48.0, 12.0, 52.0);
+        let (bar_w, gap, row_h) = (26.0, 10.0, 52.0);
         let avail_h = area.height() - 2.0 * row_h - 16.0;
-        let avail_w = area.width() - bar_w - tool_w - 2.0 * gap;
+        let avail_w = area.width() - bar_w - gap;
         let side = ((avail_h.min(avail_w) / 8.0).floor() * 8.0).max(240.0);
-        let group_w = bar_w + gap + side + gap + tool_w;
+        let group_w = bar_w + gap + side;
         let x0 = area.left() + ((area.width() - group_w) / 2.0).max(0.0);
         let y0 = area.top() + ((area.height() - side - 2.0 * row_h - 16.0) / 2.0).max(0.0);
         let board = Rect::from_min_size(Pos2::new(x0 + bar_w + gap, y0 + row_h + 8.0), Vec2::splat(side));
@@ -216,8 +217,8 @@ impl App {
         self.player_row(&p, Rect::from_min_size(Pos2::new(board.left(), y0), Vec2::new(side, row_h)), top, &shown, true);
         ui.scope_builder(egui::UiBuilder::new().max_rect(board), |ui| self.board_ui(ui, side));
         if game { self.eval_bar(ui, Rect::from_min_size(Pos2::new(x0, board.top()), Vec2::new(bar_w, side))); }
-        self.board_tools(ui, Rect::from_min_size(Pos2::new(board.right() + gap, board.top()), Vec2::new(tool_w, side)), game);
-        let bottom_row = Rect::from_min_size(Pos2::new(board.left(), board.bottom() + 8.0), Vec2::new(side + gap + tool_w, row_h));
+        self.board_tools(ui, Rect::from_min_size(Pos2::new(board.left(), y0), Vec2::new(side, row_h)), game);
+        let bottom_row = Rect::from_min_size(Pos2::new(board.left(), board.bottom() + 8.0), Vec2::new(side, row_h));
         self.player_row(&p, bottom_row, bottom, &shown, false);
         if game || !self.hist.is_empty() { self.nav_buttons(ui, bottom_row); }
         if game { self.result_card(ui, board); }
@@ -237,7 +238,8 @@ impl App {
         let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("toast")));
         let g = p.layout(text, egui::FontId::proportional(14.5), CREAM.gamma_multiply(a), 520.0);
         let size = g.size() + Vec2::new(66.0, 26.0);
-        let r = Rect::from_center_size(Pos2::new(content.center().x, content.top() + 26.0 + size.y / 2.0 - (1.0 - back) * 24.0), size);
+        let cx = if self.board_on_screen() || self.tab == 3 { self.board_rect.center().x } else { content.center().x };
+        let r = Rect::from_center_size(Pos2::new(cx, content.top() + 26.0 + size.y / 2.0 - (1.0 - back) * 24.0), size);
         p.rect_filled(r.translate(Vec2::new(0.0, 4.0)), 14.0, Color32::from_black_alpha((90.0 * a) as u8));
         // 3 = an achievement: gold card with a trophy
         p.rect_filled(r, 14.0, if kind == 3 { GOLD_CARD } else { CARD2 }.gamma_multiply(a));
@@ -257,11 +259,18 @@ impl App {
     fn result_card(&mut self, ui: &mut egui::Ui, board: Rect) {
         let Some((title, line, kind, t0)) = self.result.clone() else { return };
         if !(self.pos.is_game_over() || self.resigned) || self.view.is_some() { return; }
-        let t = ((self.time - t0) / 0.3).clamp(0.0, 1.0) as f32;
+        // it waits for the mate to be seen: the piece lands, the king falls, and then the card
+        let t0 = t0 + if !motion::on() { 0.0 } else if self.pos.is_checkmate() { 1.25 } else { 0.35 };
+        if self.time < t0 { ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((t0 - self.time).max(0.01))); return; }
+        let t = if motion::on() { ((self.time - t0) / 0.26).clamp(0.0, 1.0) as f32 } else { 1.0 };
         if t < 1.0 { ui.ctx().request_repaint(); }
         let ease = 1.0 - (1.0 - t).powi(3);
+        ui.scope(|ui| { ui.set_opacity(ease); self.result_card_body(ui, board, (title, line, kind), t0, ease); });
+    }
+
+    fn result_card_body(&mut self, ui: &mut egui::Ui, board: Rect, (title, line, kind): (String, String, u8), t0: f64, ease: f32) {
         let p = ui.painter().clone();
-        p.rect_filled(board, 0.0, Color32::from_black_alpha((100.0 * ease) as u8));
+        p.rect_filled(board, crate::skin::corner(board), Color32::from_black_alpha((100.0 * ease) as u8));
         let w = (board.width() * 0.62).clamp(270.0, 340.0);
         let card = Rect::from_center_size(board.center() + Vec2::new(0.0, (1.0 - ease) * 16.0), Vec2::new(w, 256.0));
         p.rect_filled(card.translate(Vec2::new(0.0, 8.0)).expand(4.0), 22.0, Color32::from_black_alpha(90));
@@ -300,9 +309,7 @@ impl App {
 
     fn player_row(&self, p: &egui::Painter, rect: Rect, c: Color, shown: &Chess, top: bool) {
         let av = Rect::from_min_size(Pos2::new(rect.left(), rect.center().y - 20.0), Vec2::splat(40.0));
-        p.rect_filled(av, 10.0, ELEV);
-        p.rect_stroke(av, 10.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-        p.image(self.tex[&(c, Role::King)].id(), av.shrink(5.0), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        self.piece_tile(p, av, shakmaty::Piece { color: c, role: Role::King });
         let (name, sub) = (self.player_name(c), self.player_sub(c, shown, top));
         let x = av.right() + 12.0;
         let turn = shown.turn() == c && !shown.is_game_over();
@@ -318,11 +325,13 @@ impl App {
     /// White's share of the bar, animated towards the latest evaluation; the number sits on the side that is better.
     fn eval_bar(&mut self, ui: &mut egui::Ui, rect: Rect) {
         let idx = self.view.unwrap_or(self.hist.len());
-        let target = match self.review.as_ref().and_then(|r| r.series.get(idx)) {
+        let shown = self.pos_at(idx);
+        let mate = shown.is_checkmate().then(|| shown.turn() == Color::Black); // who won
+        let target = if let Some(w) = mate { if w { 100.0 } else { 0.0 } } else { match self.review.as_ref().and_then(|r| r.series.get(idx)) {
             Some(w) => *w,
             None if self.eval_mate => if self.eval_cp > 0 { 100.0 } else { 0.0 },
             None => win_pct(self.eval_cp as f64) as f32,
-        };
+        } };
         let dt = ui.input(|i| i.stable_dt).min(0.1);
         self.eval_shown += (target - self.eval_shown) * (dt * 7.0).min(1.0);
         if (target - self.eval_shown).abs() > 0.15 { ui.ctx().request_repaint(); } else { self.eval_shown = target; }
@@ -331,7 +340,7 @@ impl App {
         let white_h = rect.height() * self.eval_shown / 100.0;
         let wr = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - white_h), rect.max);
         p.rect_filled(wr, egui::CornerRadius { nw: if white_h > rect.height() - 8.0 { 8 } else { 0 }, ne: if white_h > rect.height() - 8.0 { 8 } else { 0 }, sw: 8, se: 8 }, Color32::from_rgb(245, 239, 225));
-        let txt = if self.eval_mate && self.review.is_none() { format!("M{}", self.hints.first().map_or(0, |h| h.ev.trim_start_matches(['+', '-', '#']).trim_start_matches('#').parse::<i32>().unwrap_or(0))) }
+        let txt = if let Some(w) = mate { if w { "1-0" } else { "0-1" }.to_string() } else if self.eval_mate && self.review.is_none() { format!("M{}", self.hints.first().map_or(0, |h| h.ev.trim_start_matches(['+', '-', '#']).trim_start_matches('#').parse::<i32>().unwrap_or(0))) }
             else { format!("{:.1}", (cp_of_win(target) / 100.0).abs().min(99.0)) };
         if target >= 50.0 {
             p.text(Pos2::new(rect.center().x, rect.bottom() - 10.0), egui::Align2::CENTER_BOTTOM, txt, f_semi(11.0), Color32::from_rgb(20, 20, 20));
@@ -350,14 +359,16 @@ impl App {
             2 => (GOLD_BG, Stroke::new(1.5, GOLD_LINE), GOLD),
             _ => (if hot { Color32::from_rgb(36, 36, 41) } else { ELEV }, Stroke::new(1.0, LINE2), CREAM),
         };
-        p.rect_filled(rect, 12.0, fill);
-        p.rect_stroke(rect, 12.0, stroke, egui::StrokeKind::Inside);
-        ico(p, icon, rect.center(), 22.0, fg);
+        let r = rect.scale_from_center(motion::press(ui.ctx(), &resp));
+        p.rect_filled(r, 10.0, fill);
+        p.rect_stroke(r, 10.0, stroke, egui::StrokeKind::Inside);
+        ico(p, icon, r.center(), 20.0, fg);
         resp.on_hover_text(tip).clicked()
     }
 
-    fn board_tools(&mut self, ui: &mut egui::Ui, col: Rect, game: bool) {
-        let b = |i: f32| Rect::from_min_size(Pos2::new(col.left(), col.top() + i * 58.0), Vec2::splat(48.0));
+    fn board_tools(&mut self, ui: &mut egui::Ui, row: Rect, game: bool) {
+        // from the right: the buttons next to the top player's name
+        let b = |i: f32| Rect::from_min_size(Pos2::new(row.right() - 40.0 - i * 48.0, row.center().y - 20.0), Vec2::splat(40.0));
         if !game {
             if self.tool(ui, b(0.0), Ico::Flip, tl("Virar o tabuleiro (F)"), 0) { self.flipped = !self.flipped; }
             return;
@@ -371,7 +382,7 @@ impl App {
         }
         if self.tool(ui, b(3.0), Ico::Turn, tl("Trocar de quem é a vez (brancas / pretas)"), 0) { self.swap_turn(); }
         if self.new_menu {
-            let anchor = b(0.0).right_top() + Vec2::new(10.0, 0.0);
+            let anchor = b(0.0).right_bottom() + Vec2::new(-236.0, 8.0);
             let mut pick = None;
             let area = egui::Area::new(egui::Id::new("newgame")).fixed_pos(anchor).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
                 egui::Frame::new().fill(CARD2).stroke(Stroke::new(1.0, LINE2)).corner_radius(14.0).inner_margin(8.0).show(ui, |ui| {
@@ -417,12 +428,15 @@ impl App {
     fn nav_buttons(&mut self, ui: &mut egui::Ui, row: Rect) {
         let cur = self.view.unwrap_or(self.hist.len());
         let icons = [(Ico::SkipPrev, tl("Início da partida (Home)")), (Ico::ChevL, tl("Lance anterior (←)")), (if self.playing { Ico::Pause } else { Ico::Play }, tl("Reproduzir")), (Ico::ChevR, tl("Lance seguinte (→)")), (Ico::SkipNext, tl("Fim da partida (End)"))];
-        let mut x = row.right() - 5.0 * 44.0 - 4.0 * 8.0;
+        // in a small window the buttons get narrower, to leave room for the player's name
+        let (bw, gap) = if row.width() < 420.0 { (34.0, 4.0) } else { (44.0, 8.0) };
+        let mut x = row.right() - 5.0 * bw - 4.0 * gap;
         for (k, (icon, tip)) in icons.into_iter().enumerate() {
-            let r = Rect::from_min_size(Pos2::new(x, row.center().y - 20.0), Vec2::new(44.0, 40.0));
-            x += 52.0;
+            let r = Rect::from_min_size(Pos2::new(x, row.center().y - 20.0), Vec2::new(bw, 40.0));
+            x += bw + gap;
             let resp = ui.interact(r, egui::Id::new(("nav", k)), Sense::click());
             let p = ui.painter();
+            let r = r.scale_from_center(motion::press(ui.ctx(), &resp));
             p.rect_filled(r, 10.0, if resp.hovered() { Color32::from_rgb(36, 36, 41) } else { ELEV });
             p.rect_stroke(r, 10.0, Stroke::new(1.0, LINE2), egui::StrokeKind::Inside);
             ico(p, icon, r.center(), 18.0, CREAM);
@@ -567,7 +581,10 @@ impl App {
         egui::Frame::new().fill(Color32::from_rgb(24, 24, 27)).stroke(Stroke::new(1.0, Color32::from_rgb(46, 46, 52))).corner_radius(16.0).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.add(piece_img(&self.tex[&(Color::White, Role::Knight)], 40.0));
+                // the piece that moved (the knight of the logo before the first move)
+                let pc = idx.checked_sub(1).and_then(|i| self.mvs.get(i).map(|m| shakmaty::Piece { color: self.pos_at(i).turn(), role: m.role() })).unwrap_or(shakmaty::Piece { color: Color::White, role: Role::Knight });
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::hover());
+                self.piece_tile(ui.painter(), r, pc);
                 ui.vertical(|ui| {
                     ui.add(egui::Label::new(semi(title, 18.0)).truncate());
                     ui.add(egui::Label::new(egui::RichText::new(text).size(14.0).color(TEXT2)).wrap());
@@ -645,8 +662,11 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 3.0;
                     for role in [Role::King, Role::Queen, Role::Rook, Role::Bishop, Role::Knight, Role::Pawn] {
                         let pc = shakmaty::Piece { color, role };
-                        let b = egui::Button::image(piece_img(&self.tex[&(color, role)], 32.0)).selected(brush == Some(Some(pc)));
-                        if ui.add(b).clicked() { brush = if brush == Some(Some(pc)) { None } else { Some(Some(pc)) }; }
+                        let (r, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
+                        let on = brush == Some(Some(pc));
+                        self.piece_tile(ui.painter(), r.shrink(2.0).scale_from_center(motion::press(ui.ctx(), &resp)), pc);
+                        if on || resp.hovered() { ui.painter().rect_stroke(r.shrink(2.0), 8.0, Stroke::new(if on { 2.5 } else { 1.0 }, if on { GOLD } else { CREAM }), egui::StrokeKind::Outside); }
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { brush = if brush == Some(Some(pc)) { None } else { Some(Some(pc)) }; }
                     }
                 });
             }
@@ -924,12 +944,12 @@ impl App {
                         let (b, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
                         let p = ui.painter_at(b);
                         let s = 9.0;
+                        self.draw_board(&p, b);
                         for i in 0..64u32 {
                             let sq = Square::new(i);
                             let (f, rk) = (u32::from(sq.file()), u32::from(sq.rank()));
                             let (c, r) = if *flipped { (7 - f, rk) } else { (f, 7 - rk) };
                             let cell = Rect::from_min_size(b.min + Vec2::new(c as f32 * s, r as f32 * s), Vec2::splat(s));
-                            p.rect_filled(cell, 0.0, if (f + rk) % 2 == 1 { light() } else { dark() });
                             if let Some(pc) = pos.board().piece_at(sq) { p.image(self.tex[&(pc.color, pc.role)].id(), cell, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE); }
                         }
                         ui.vertical(|ui| {
@@ -1240,6 +1260,74 @@ impl App {
         });
     }
 
+    /// The look: a theme with one click, or board and pieces on their own, with a live sample beside them.
+    fn look_picker(&mut self, ui: &mut egui::Ui, w: f32) {
+        let cell = 62.0;
+        let (all, _) = ui.allocate_exact_size(Vec2::new(w, 316.0), Sense::hover());
+        let p = ui.painter().clone();
+        let (mut board, mut set, mut pack) = (skin::board(), skin::set(), sound::pack());
+        let hit = |ui: &mut egui::Ui, r: Rect, id: (&str, usize), tip: &str| {
+            let resp = ui.interact(r, ui.id().with(id), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let k = motion::press(ui.ctx(), &resp);
+            let out = (r.scale_from_center(k), resp.hovered(), resp.clicked());
+            if !tip.is_empty() { resp.on_hover_text(tip); }
+            out
+        };
+        let title = |y: f32, t: &str| { p.text(all.min + Vec2::new(0.0, y), egui::Align2::LEFT_TOP, t, f_med(14.0), MUTED); };
+        let knight = shakmaty::Piece { color: Color::White, role: Role::Knight };
+        let king = shakmaty::Piece { color: Color::Black, role: Role::King };
+        title(0.0, tl("Tema"));
+        for (k, (name, b, s, snd)) in skin::THEMES.into_iter().enumerate() {
+            let r = Rect::from_min_size(all.min + Vec2::new(k as f32 * 142.0, 24.0), Vec2::new(132.0, 92.0));
+            let (r, hot, click) = hit(ui, r, ("theme", k), "");
+            let on = (board, set, pack) == (b, s, snd);
+            option_frame(&p, r, on, hot);
+            let sw = Rect::from_center_size(Pos2::new(r.center().x, r.top() + 36.0), Vec2::splat(52.0));
+            self.draw_swatch(&p, sw, b, 5);
+            self.draw_sample(&p, sw, s, knight);
+            p.text(Pos2::new(r.center().x, r.bottom() - 16.0), egui::Align2::CENTER_CENTER, tl(name), f_med(14.0), if on { GOLD } else { CREAM });
+            if click { (board, set, pack) = (b, s, snd); sound::set_pack(pack); i18n::save_setting("sounds", serde_json::json!(pack)); sound::play(sound::Snd::Move); }
+        }
+        title(132.0, tl("Tabuleiro"));
+        for k in 0..skin::BOARDS.len() {
+            let r = Rect::from_min_size(all.min + Vec2::new(k as f32 * 53.0, 156.0), Vec2::splat(43.0));
+            let (r, hot, click) = hit(ui, r, ("board", k), tl(skin::BOARDS[k].name));
+            self.draw_swatch(&p, r, k, 6);
+            p.rect_stroke(r, 6.0, Stroke::new(if board == k { 3.0 } else { 1.0 }, if board == k { GOLD } else if hot { CREAM } else { LINE }), egui::StrokeKind::Outside);
+            if click { board = k; }
+        }
+        title(216.0, tl("Peças"));
+        for k in 0..skin::SET_COUNT {
+            let r = Rect::from_min_size(all.min + Vec2::new(k as f32 * 106.0, 240.0), Vec2::new(98.0, 72.0));
+            let (r, hot, click) = hit(ui, r, ("set", k), "");
+            option_frame(&p, r, set == k, hot);
+            for (i, pc) in [knight, king].into_iter().enumerate() {
+                let q = Rect::from_center_size(Pos2::new(r.center().x + if i == 0 { -19.0 } else { 19.0 }, r.top() + 28.0), Vec2::splat(38.0));
+                p.rect_filled(q, if i == 0 { egui::CornerRadius { nw: 5, sw: 5, ne: 0, se: 0 } } else { egui::CornerRadius { nw: 0, sw: 0, ne: 5, se: 5 } }, if i == 0 { skin::BOARDS[board].dark } else { skin::BOARDS[board].light });
+                self.draw_sample(&p, q, k, pc);
+            }
+            p.text(Pos2::new(r.center().x, r.bottom() - 13.0), egui::Align2::CENTER_CENTER, tl(skin::set_name(k)), f_med(13.0), if set == k { GOLD } else { CREAM });
+            if click { set = k; }
+        }
+        if (board, set) != (skin::board(), skin::set()) {
+            skin::set_board(board); skin::set_set(set);
+            i18n::save_setting("theme", serde_json::json!(board));
+            i18n::save_setting("pieces", serde_json::json!(set));
+        }
+        // the live sample: a corner of the real board, at its real size
+        self.fit_pieces((cell * ui.ctx().pixels_per_point()).round() as u32);
+        let view = Rect::from_min_size(Pos2::new(all.right() - 4.0 * cell, all.top() + 34.0), Vec2::splat(4.0 * cell));
+        let q = ui.painter_at(view);
+        self.draw_board(&q, Rect::from_min_size(view.min, Vec2::splat(8.0 * cell)));
+        let sq = |c: usize, r: usize| Rect::from_min_size(view.min + Vec2::new(c as f32, r as f32) * cell, Vec2::splat(cell));
+        for (c, r) in [(1, 1), (1, 2)] { q.rect_filled(sq(c, r), 0.0, skin::highlight()); }
+        for (r, line) in ["nbqk", "p.r.", ".P.P", "NBQK"].iter().enumerate() {
+            for (c, ch) in line.chars().enumerate() {
+                if let Some(pc) = shakmaty::Piece::from_char(ch) { skin::draw_piece(&q, self.piece(pc), sq(c, r), Color32::WHITE); }
+            }
+        }
+    }
+
     fn settings_body(&mut self, ui: &mut egui::Ui) {
         ui.label(semi(tl("Definições"), 32.0));
         ui.add_space(16.0);
@@ -1257,6 +1345,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.set_min_height(52.0);
                 ui.vertical(|ui| {
+                    if help.is_empty() { ui.add_space(14.0); } // one line: level with its control
                     ui.label(med(label, 15.5));
                     if !help.is_empty() { ui.label(egui::RichText::new(help).size(13.0).color(MUTED)); }
                 });
@@ -1277,32 +1366,39 @@ impl App {
             });
         });
         let mut anim = motion::on();
-        let mut snd = crate::sound::on();
-        let mut th = crate::theme();
-        section(ui, tl("Tabuleiro e som"), &mut |ui| {
-            row(ui, tl("Cores do tabuleiro"), "", &mut |ui| {
-                for k in (0..THEMES.len()).rev() {
-                    let (r, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
-                    let p = ui.painter();
-                    let h = r.width() / 2.0;
-                    for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                        let c = if (i + j) % 2 == 0 { THEMES[k].1 } else { THEMES[k].2 };
-                        p.rect_filled(Rect::from_min_size(r.min + Vec2::new(i as f32 * h, j as f32 * h), Vec2::splat(h)), 0.0, c);
-                    }
-                    p.rect_stroke(r, 6.0, Stroke::new(if th == k { 3.0 } else { 1.0 }, if th == k { GOLD } else if resp.hovered() { CREAM } else { LINE }), egui::StrokeKind::Outside);
-                    if resp.on_hover_text(tl(THEMES[k].0)).clicked() { th = k; }
-                    ui.add_space(6.0);
-                }
+        let mut snd = sound::on();
+        section(ui, tl("Tabuleiro e peças"), &mut |ui| self.look_picker(ui, w - 44.0));
+        let (mut pack, mut vol) = (sound::pack(), sound::volume());
+        let mut hear = None;
+        section(ui, tl("Som e movimento"), &mut |ui| {
+            row(ui, tl("Sons"), tl("Lances, capturas, xeques, fim da partida e respostas certas ou erradas."), &mut |ui| { toggle(ui, &mut snd); });
+            row(ui, tl("Som das peças"), "", &mut |ui| {
+                ui.add_enabled_ui(snd, |ui| for k in (0..sound::PACKS.len()).rev() {
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(128.0, 38.0), Sense::click());
+                    let r = r.scale_from_center(motion::press(ui.ctx(), &resp));
+                    option_frame(ui.painter(), r, pack == k, resp.hovered());
+                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, tl(sound::PACKS[k].name), f_med(14.0), if pack == k { GOLD } else { CREAM });
+                    if resp.clicked() { pack = k; hear = Some(sound::Snd::Move); }
+                });
+            });
+            row(ui, tl("Volume"), "", &mut |ui| {
+                ui.add_enabled_ui(snd, |ui| {
+                    if ui.add(egui::Button::new(egui::RichText::new(tl("Ouvir")).size(13.0)).corner_radius(8.0)).clicked() { hear = Some(sound::Snd::Capture); }
+                    ui.label(med(vol.to_string(), 15.0));
+                    ui.spacing_mut().slider_width = 200.0;
+                    ui.visuals_mut().selection.bg_fill = GOLD;
+                    let r = ui.add(egui::Slider::new(&mut vol, 0..=100).show_value(false).trailing_fill(true));
+                    if r.drag_stopped() || r.changed() && !r.dragged() { hear = Some(sound::Snd::Move); }
+                });
             });
             row(ui, tl("Animações"), tl("Movimento suave nos ecrãs, botões e peças. Desliga para reduzir o movimento."), &mut |ui| { toggle(ui, &mut anim); });
-            row(ui, tl("Sons"), tl("Lances, capturas, xeques, fim da partida e respostas certas ou erradas."), &mut |ui| {
-                toggle(ui, &mut snd);
-                if ui.add(egui::Button::new(egui::RichText::new(tl("Ouvir")).size(13.0)).corner_radius(8.0)).clicked() && snd { crate::sound::play(crate::sound::Snd::Capture); }
-            });
         });
         if anim != motion::on() { motion::set_on(anim); i18n::save_setting("motion", serde_json::json!(anim)); }
-        if snd != crate::sound::on() { crate::sound::set_on(snd); i18n::save_setting("sound", serde_json::json!(snd)); if snd { crate::sound::play(crate::sound::Snd::Move); } }
-        if th != crate::theme() { crate::THEME.store(th, std::sync::atomic::Ordering::Relaxed); i18n::save_setting("theme", serde_json::json!(th)); }
+        if snd != sound::on() { sound::set_on(snd); i18n::save_setting("sound", serde_json::json!(snd)); if snd { hear = Some(sound::Snd::Move); } }
+        if pack != sound::pack() { sound::set_pack(pack); i18n::save_setting("sounds", serde_json::json!(pack)); }
+        if vol != sound::volume() { sound::set_volume(vol); }
+        if hear.is_some() && i18n::setting("volume").and_then(|v| v.as_u64()) != Some(vol as u64) { i18n::save_setting("volume", serde_json::json!(vol)); } // when the slider is let go
+        if let Some(s) = hear { sound::play(s); }
         section(ui, tl("Adversário"), &mut |ui| {
             row(ui, tl("Engine"), "", &mut |ui| {
                 egui::ComboBox::from_id_salt("opp").width(220.0).selected_text(names[new_opp].as_str()).show_ui(ui, |ui| {

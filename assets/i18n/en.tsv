@@ -620,7 +620,6 @@ A partida virou no lance {}: {}{}.	The game turned on move {}: {}{}.
 As brancas	White
 As pretas	Black
 As partidas que acabares contra a engine ficam aqui, para as reveres.	Games you finish against the engine are kept here, to review them.
-Cores do tabuleiro	Board colours
 Desistir	Resign
 Desististe	You resigned
 Elo estimado nesta partida	Estimated Elo in this game
@@ -632,7 +631,6 @@ Precisão no site: brancas {}% · pretas {}%	Accuracy on the site: White {}% · 
 Revê as tuas partidas do chess.com, do Lichess ou de um PGN, lance a lance.	Go through your chess.com or Lichess games, or a PGN, move by move.
 Sons	Sounds
 Subpromoção	Underpromotion
-Tabuleiro e som	Board and sound
 {} jogaram com mais precisão ({}% contra {}%).	{} played more accurately ({}% against {}%).
 {} jogos curtos de visão, memória e cálculo.	{} short games for vision, memory and calculation.
 Verde	Green
@@ -646,3 +644,21 @@ Copiar versão	Copy version
 Versão copiada.	Version copied.
 Animações	Animations
 Movimento suave nos ecrãs, botões e peças. Desliga para reduzir o movimento.	Smooth motion on screens, buttons and pieces. Turn it off to reduce motion.
+Tabuleiro	Board
+Peças	Pieces
+Tabuleiro e peças	Board and pieces
+Som e movimento	Sound and motion
+Volume	Volume
+Som das peças	Sound of the pieces
+Clássico	Classic
+Nogueira	Walnut
+Ónix e ouro	Onyx and gold
+Mármore	Marble
+Ónix	Onyx
+Gambito	Gambito
+Madeira	Wood
+Ouro	Gold
+Tradicionais	Traditional
+Madeira seca	Dry wood
+Madeira maciça	Solid wood
+Feltro	Felt

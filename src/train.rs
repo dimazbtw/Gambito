@@ -339,6 +339,7 @@ impl App {
     pub(crate) fn back_to_game(&mut self) {
         if matches!(self.mode, Mode::Free) { return; }
         self.mode = Mode::Free;
+        self.empty_hand();
         self.marks.clear();
         self.anim = None;
         self.sel = None;
@@ -637,7 +638,7 @@ impl App {
                     let (rc, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
                     match icon {
                         Some(c) => draw_icon(ui.painter(), rc.center(), 19.0, c),
-                        None => { ui.painter().image(self.tex[&(self.me, shakmaty::Role::King)].id(), rc, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE); }
+                        None => self.piece_tile(ui.painter(), rc, shakmaty::Piece { color: self.me, role: shakmaty::Role::King }),
                     }
                     ui.vertical(|ui| {
                         ui.label(semi(&title, 22.0).color(col));
@@ -725,12 +726,12 @@ impl App {
             ui.label(med(tl("O teu progresso"), 17.0));
             ui.add_space(4.0);
             let cols = [(format!("{:.0}", pr.rating), tl("rating")), (pr.solved.to_string(), tl("resolvidos")), (pr.streak.to_string(), tl("seguidos")), (pr.best_streak.to_string(), tl("melhor série"))];
-            ui.columns(4, |c| {
-                for (i, (v, l)) in cols.iter().enumerate() {
-                    c[i].label(semi(v, 24.0).color(if i == 0 { GOLD } else { CREAM }));
-                    c[i].label(egui::RichText::new(*l).size(13.0).color(MUTED));
-                }
-            });
+            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::hover());
+            for (i, (v, l)) in cols.iter().enumerate() {
+                let x = r.left() + r.width() * [0.0, 0.245, 0.5, 0.74][i];
+                ui.painter().text(Pos2::new(x, r.top()), egui::Align2::LEFT_TOP, v, crate::f_semi(24.0), if i == 0 { GOLD } else { CREAM });
+                ui.painter().text(Pos2::new(x, r.bottom()), egui::Align2::LEFT_BOTTOM, *l, egui::FontId::proportional(12.5), MUTED);
+            }
             if pr.history.len() >= 2 {
                 ui.add_space(6.0);
                 win_chart(ui, &rating_series(&pr.history), Vec2::new(ui.available_width(), 56.0), None, true, &[]);

@@ -143,7 +143,10 @@ mod tests {
         for p in crate::train::load_puzzles() { texts.extend(p.themes.iter().filter_map(|t| crate::train::theme_name(t)).map(String::from)); }
         texts.extend(crate::CLASSES.iter().map(|c| c.label().to_string()));
         for g in &crate::games::GAMES { texts.extend([g.name, g.blurb].map(String::from)); }
-        texts.extend(crate::THEMES.iter().map(|t| t.0.to_string()));
+        texts.extend(crate::skin::BOARDS.iter().map(|b| b.name.to_string()));
+        texts.extend((0..crate::skin::SET_COUNT).map(|k| crate::skin::set_name(k).to_string()));
+        texts.extend(crate::skin::THEMES.iter().map(|t| t.0.to_string()));
+        texts.extend(crate::sound::PACKS.iter().map(|p| p.name.to_string()));
         let mut missing: Vec<String> = texts.into_iter().filter(|s| !en.contains_key(s)).collect();
         missing.sort();
         missing.dedup();

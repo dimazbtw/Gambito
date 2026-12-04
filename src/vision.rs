@@ -110,7 +110,7 @@ fn learned_path() -> Option<std::path::PathBuf> {
 }
 
 impl Templates {
-    pub fn new(svgs: &[(Color, Role, &[u8])]) -> Self {
+    pub fn new(svgs: &[(Color, Role, Vec<u8>)]) -> Self {
         let mut base = vec![];
         for (_, role, svg) in svgs {
             let px = raster(svg, 96);
@@ -464,16 +464,7 @@ mod tests {
 
     const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-    fn bundled_templates() -> Templates {
-        let files: [(Color, Role, &str); 12] = [
-            (Color::White, Pawn, "wP"), (Color::White, Knight, "wN"), (Color::White, Bishop, "wB"),
-            (Color::White, Rook, "wR"), (Color::White, Queen, "wQ"), (Color::White, King, "wK"),
-            (Color::Black, Pawn, "bP"), (Color::Black, Knight, "bN"), (Color::Black, Bishop, "bB"),
-            (Color::Black, Rook, "bR"), (Color::Black, Queen, "bQ"), (Color::Black, King, "bK"),
-        ];
-        let data: Vec<(Color, Role, Vec<u8>)> = files.iter().map(|(c, r, f)| (*c, *r, std::fs::read(format!("assets/pieces/{f}.svg")).unwrap())).collect();
-        Templates::new(&data.iter().map(|(c, r, d)| (*c, *r, d.as_slice())).collect::<Vec<_>>())
-    }
+    fn bundled_templates() -> Templates { Templates::new(&crate::skin::known_shapes()) }
 
     // Writes assets/neo_silhouettes.txt from the real screenshot (labels typed by hand below). Run once:
     //   cargo test gen_neo -- --ignored
@@ -518,17 +509,10 @@ fen={fen}");
     // Draws a synthetic chess.com-style board from the bundled SVGs and reads it back.
     #[test]
     fn roundtrip() {
-        let files: [(Color, Role, &str); 12] = [
-            (Color::White, Pawn, "wP"), (Color::White, Knight, "wN"), (Color::White, Bishop, "wB"),
-            (Color::White, Rook, "wR"), (Color::White, Queen, "wQ"), (Color::White, King, "wK"),
-            (Color::Black, Pawn, "bP"), (Color::Black, Knight, "bN"), (Color::Black, Bishop, "bB"),
-            (Color::Black, Rook, "bR"), (Color::Black, Queen, "bQ"), (Color::Black, King, "bK"),
-        ];
-        let data: Vec<(Color, Role, Vec<u8>)> = files
-            .iter()
-            .map(|(c, r, f)| (*c, *r, std::fs::read(format!("assets/pieces/{f}.svg")).unwrap()))
-            .collect();
-        let tpl = Templates::new(&data.iter().map(|(c, r, d)| (*c, *r, d.as_slice())).collect::<Vec<_>>());
+        let shapes = crate::skin::known_shapes();
+        let tpl = Templates::new(&shapes);
+        // Lichess's pieces on chess.com's green, and Gambito's own on its own green
+        for (data, light_c, dark_c) in [(&shapes[..12], [238, 238, 210], [118, 150, 86]), (&shapes[12..], [235, 236, 208], [115, 149, 82])] {
         for flip in [false, true] {
             let mut img = RgbImage::new(880, 880);
             for p in img.pixels_mut() { *p = image::Rgb([48, 46, 43]); }
@@ -537,7 +521,7 @@ fen={fen}");
             for r in 0..8u32 {
                 for c in 0..8u32 {
                     let light = (r + c) % 2 == 0;
-                    let col = if light { [238, 238, 210] } else { [118, 150, 86] };
+                    let col = if light { light_c } else { dark_c };
                     for y in 0..100 { for x in 0..100 { img.put_pixel(40 + c * 100 + x, 40 + r * 100 + y, image::Rgb(col)); } }
                     let (fr, ff) = if flip { (r, 7 - c) } else { (7 - r, c) };
                     let sq = shakmaty::Square::from_coords(shakmaty::File::new(ff), shakmaty::Rank::new(fr));
@@ -559,6 +543,7 @@ fen={fen}");
             let wt = white_on_top(&g);
             assert_eq!(wt, flip);
             assert_eq!(grid_to_fen(&g, wt, true), START, "flip={flip}");
+        }
         }
     }
 

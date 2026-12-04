@@ -112,11 +112,13 @@ enum St {
 /// A piece sliding to its new square (like the main board): 200 ms, ease-out; a captured piece fades out underneath.
 #[derive(Clone, Copy)]
 struct Slide { from: Square, to: Square, t0: f64, capture: Option<(Square, Piece)> }
-const SLIDE_SECS: f64 = 0.2;
-/// The slide's length. Dev: GAMBITO_SLOWMO=10 makes it ten times longer, to look at it frame by frame.
-fn slide_secs() -> f64 {
-    static F: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
-    SLIDE_SECS * *F.get_or_init(|| std::env::var("GAMBITO_SLOWMO").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0))
+impl Slide {
+    fn secs(&self) -> f64 { motion::slide(self.from, self.to) }
+    /// A move about to be played: its slide, and its sound.
+    fn of(before: &Chess, m: &Move, now: f64) -> Option<Slide> {
+        crate::sound::play(match crate::sound::for_move(before, m, None) { crate::sound::Snd::Win | crate::sound::Snd::Draw => crate::sound::Snd::Check, s => s }); // a game's own sound says how it ended
+        Some(Slide { from: m.from()?, to: dest(m), t0: now, capture: crate::taken(before, m) })
+    }
 }
 
 pub(crate) struct Run {
@@ -149,7 +151,7 @@ impl Run {
         let ms = |n: u64| Duration::from_millis(n);
         if let Some(at) = self.over { return if now - at < 3.0 { Duration::ZERO } else { ms(100) }; } // the end card and the confetti
         if now - self.flash.0 < 0.7 || now - self.pop < 0.45 { return Duration::ZERO; }
-        if self.slide.map_or(false, |s| now - s.t0 < slide_secs() + 0.05) { return Duration::ZERO; }
+        if self.slide.map_or(false, |s| now - s.t0 < s.secs() + 0.05) { return Duration::ZERO; }
         match &self.st {
             St::Memory { show_until, start, pawns, found_t, next, .. } => {
                 let popping = now < *start + 0.2 + 0.04 * pawns.len() as f64 + 0.25 || (*show_until..*show_until + 0.25).contains(&now) || found_t.iter().any(|t| now - t < 0.3);
@@ -610,7 +612,7 @@ impl App {
                     *reply_at = None;
                     if let Some(m) = sol.get(*i).and_then(|u| UciMove::from_ascii(u.as_bytes()).ok()).and_then(|u| u.to_move(pos).ok()) {
                         *last = m.from().map(|f| (f, dest(&m)));
-                        run.slide = m.from().map(|f| Slide { from: f, to: dest(&m), t0: now, capture: if m.is_capture() && !m.is_en_passant() { pos.board().piece_at(m.to()).map(|pc| (m.to(), pc)) } else { None } });
+                        run.slide = Slide::of(pos, &m, now);
                         *pos = pos.clone().play(m).unwrap();
                         *i += 1;
                     }
@@ -648,7 +650,7 @@ impl App {
                             if let Some(m) = UciMove::from_ascii(u.as_bytes()).ok().and_then(|x| x.to_move(pos).ok()) {
                                 let crash = hung_capture(pos, &m);
                                 *last = m.from().map(|f| (f, dest(&m)));
-                                run.slide = m.from().map(|f| Slide { from: f, to: dest(&m), t0: now, capture: if m.is_capture() && !m.is_en_passant() { pos.board().piece_at(m.to()).map(|pc| (m.to(), pc)) } else { None } });
+                                run.slide = Slide::of(pos, &m, now);
                                 *pos = pos.clone().play(m).unwrap();
                                 *plies += 1;
                                 *move_at = now + 0.85;
@@ -696,6 +698,7 @@ impl App {
             St::Trail { level, route, shown_at, dt, input, next } => if now >= *shown_at + *dt * route.len() as f64 + 0.2 && next.is_none() {
                 if route.get(input.len() + 1) == Some(&sq) {
                     run.slide = Some(Slide { from: input.last().copied().unwrap_or(route[0]), to: sq, t0: now, capture: None });
+                    crate::sound::play(crate::sound::Snd::Move);
                     input.push(sq);
                     if input.len() + 1 == route.len() { add = 1.0; *level += 1; *next = Some(now + 0.6); ev = Some(true); }
                 } else {
@@ -727,7 +730,7 @@ impl App {
                             let after = base.clone().play(m.clone()).unwrap();
                             let uci = m.to_uci(CastlingMode::Standard).to_string();
                             *last = Some((s, dest(&m)));
-                            run.slide = Some(Slide { from: s, to: dest(&m), t0: now, capture: if m.is_capture() && !m.is_en_passant() { base.board().piece_at(m.to()).map(|pc| (m.to(), pc)) } else { None } });
+                            run.slide = Slide::of(&base, &m, now);
                             *pos = after.clone();
                             if after.is_checkmate() { add = 1.0; ev = Some(true); *next = Some(now + 0.7); }
                             else if sol.get(*i) == Some(&uci) { *i += 1; *reply_at = Some(now + 0.35); }
@@ -857,13 +860,10 @@ impl App {
         // the flash: a glow around the board after a right or wrong answer
         let fa = (1.0 - (now - run.flash.0) / 0.6).clamp(0.0, 1.0) as f32;
         if fa > 0.0 { p.rect_stroke(board.expand(3.0), 6.0, Stroke::new(6.0, (if run.flash.1 { GREEN } else { RED }).gamma_multiply(fa)), egui::StrokeKind::Outside); }
-        for i in 0..64u32 {
-            let sq = Square::new(i);
-            let light = (u32::from(sq.file()) + u32::from(sq.rank())) % 2 == 1;
-            p.rect_filled(rect_of(sq), 0.0, if light { crate::light() } else { crate::dark() });
-        }
-        let tint = |sq: Square, c: Color32| p.rect_filled(rect_of(sq), 0.0, c);
-        let hl = Color32::from_rgba_unmultiplied(255, 235, 59, 120);
+        self.fit_pieces((cell * ui.ctx().pixels_per_point()).round() as u32);
+        self.draw_board(&p, board);
+        let tint = |sq: Square, c: Color32| { let r = rect_of(sq); let at = (r.min - board.min) / cell; p.rect_filled(r, crate::skin::square_corner(board, at.x.round() as u32, at.y.round() as u32), c) };
+        let hl = crate::skin::highlight();
         let ok_c = Color32::from_rgba_unmultiplied(76, 190, 88, 170);
         let bad_c = Color32::from_rgba_unmultiplied(220, 60, 50, 170);
         let mut pieces: Vec<(Square, Piece, f32)> = vec![];
@@ -963,7 +963,7 @@ impl App {
                 if now >= *t || (times.len() as u32) >= *round {
                     pieces = board_pieces(pos.board());
                     if (times.len() as u32) < *round { let k = motion::ease_out(((now - *t) / 0.15) as f32); for pc in pieces.iter_mut() { pc.2 = k; } } // the new position fades in
-                    if let Some(k) = pos.board().king_of(pos.turn()) { p.circle_filled(rect_of(k).center(), cell * 0.5, Color32::from_rgba_unmultiplied(230, 0, 0, 120)); }
+                    if let Some(k) = pos.board().king_of(pos.turn()) { crate::skin::draw_check(&p, rect_of(k).center(), cell, 1.0); }
                     if (times.len() as u32) >= *round {
                         tint(*checker, ok_c);
                         if let Some(w) = wrong_at { if times.last() == Some(&5.0) { tint(*w, bad_c); } }
@@ -975,10 +975,10 @@ impl App {
                 if let Some((a, b)) = last { tint(*a, hl); tint(*b, hl); }
                 if let Some(s) = run.sel {
                     tint(s, hl);
-                    for m in pos.legal_moves().into_iter().filter(|m| m.from() == Some(s)) { p.circle_filled(rect_of(dest(&m)).center(), cell * 0.15, Color32::from_black_alpha(45)); }
+                    for m in pos.legal_moves().into_iter().filter(|m| m.from() == Some(s)) { if pos.board().piece_at(dest(&m)).is_some() { p.circle_stroke(rect_of(dest(&m)).center(), cell * 0.455, Stroke::new(cell * 0.09, Color32::from_black_alpha(45))); } else { p.circle_filled(rect_of(dest(&m)).center(), cell * 0.165, Color32::from_black_alpha(45)); } }
                 }
                 pieces = board_pieces(pos.board());
-                if let Some(k) = pos.board().king_of(pos.turn()).filter(|_| pos.is_check()) { p.circle_filled(rect_of(k).center(), cell * 0.5, Color32::from_rgba_unmultiplied(230, 0, 0, 140)); }
+                if let Some(k) = pos.board().king_of(pos.turn()).filter(|_| pos.is_check()) { crate::skin::draw_check(&p, rect_of(k).center(), cell, 1.0); }
                 if next.is_some() { banner = Some(if pos.is_checkmate() { (tl("Xeque-mate!").into(), GREEN) } else { (tl("Não é mate").into(), RED) }); }
                 else { banner = Some((if pos.turn() == Color::White { tl("Brancas jogam e dão mate") } else { tl("Pretas jogam e dão mate") }.into(), CREAM)); }
             }
@@ -1029,9 +1029,9 @@ impl App {
         // the last move slides (a captured piece fades out underneath it)
         let mut captured = None;
         if let (Some(sl), true) = (run.slide, motion::on()) {
-            let k = ((now - sl.t0) / slide_secs()) as f32;
+            let k = ((now - sl.t0) / sl.secs()) as f32;
             if k < 1.0 {
-                let e = motion::ease_out(k);
+                let e = motion::ease_slide(k);
                 adj.push((sl.to, (rect_of(sl.from).min - rect_of(sl.to).min) * (1.0 - e), 1.0));
                 if let Some((csq, cpc)) = sl.capture { pieces.insert(0, (csq, cpc, 1.0 - e)); captured = Some(0); }
             }
@@ -1041,9 +1041,7 @@ impl App {
             self.draw_pc(&p, rect_of(sq).translate(off).scale_from_center(sc), pc, a);
         }
         for (a, b, c) in arrows {
-            let df = (u32::from(a.file()) as i32 - u32::from(b.file()) as i32).abs();
-            let dr = (u32::from(a.rank()) as i32 - u32::from(b.rank()) as i32).abs();
-            draw_mark_arrow(&p, rect_of(a).center(), rect_of(b).center(), cell, c, (df, dr) == (1, 2) || (df, dr) == (2, 1));
+            crate::skin::draw_arrow(&p, rect_of(a).center(), rect_of(b).center(), cell, c, crate::skin::knight_jump(a, b));
         }
         if let Some((text, col)) = banner {
             let p = ui.painter().clone(); // above the board, outside its clip
@@ -1128,7 +1126,7 @@ impl App {
                     let rr = Rect::from_center_size(r.center(), Vec2::new(r.width() * sx, r.height()));
                     if face_now {
                         p.rect_filled(rr, 10.0, if matched[i] { Color32::from_rgb(214, 232, 196) } else { light() });
-                        p.image(self.tex[&(faces[i].0.color, faces[i].0.role)].id(), Rect::from_center_size(rr.center(), Vec2::splat(r.height() * 0.62)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                        p.image(self.tex[&(faces[i].0.color, faces[i].0.role)].id(), Rect::from_center_size(rr.center(), Vec2::new(sx, 1.0) * r.height() * 0.62), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                         if let Some(s) = faces[i].1 { p.text(rr.left_top() + Vec2::new(6.0, 4.0), egui::Align2::LEFT_TOP, s.to_string(), f_semi((r.height() * 0.16).max(10.0)), Color32::from_rgb(40, 40, 40)); }
                     } else {
                         p.rect_filled(rr, 10.0, Color32::from_rgb(34, 30, 20));

@@ -30,6 +30,31 @@ pub fn system_allows() -> bool { true }
 /// A strong ease-out (like cubic-bezier(0.23, 1, 0.32, 1)): fast start, long settle.
 pub fn ease_out(t: f32) -> f32 { 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(4) }
 
+/// Pieces: what the hand does hundreds of times a day, so it is quick. A piece let go settles in 0.1 s; one that travels
+/// takes 0.15 to 0.23 s, a little longer the further it goes; a held piece is 12% bigger.
+pub const DROP: f64 = 0.1;
+pub const ROOK: f64 = 0.2; // the rook of a castling
+pub const LIFT: f32 = 1.12;
+pub const FALL: f64 = 0.52; // the king falling at checkmate
+pub fn slide(from: shakmaty::Square, to: shakmaty::Square) -> f64 {
+    let d = |a: u32, b: u32| a.abs_diff(b) as f64;
+    let (f, r) = (d(from.file().into(), to.file().into()), d(from.rank().into(), to.rank().into()));
+    (0.15 + 0.012 * f.hypot(r)).min(0.23) * slow()
+}
+/// Dev: GAMBITO_SLOWMO=10 makes the pieces ten times slower, to look at them frame by frame.
+pub fn slow() -> f64 {
+    static F: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *F.get_or_init(|| std::env::var("GAMBITO_SLOWMO").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0))
+}
+/// The curve of a sliding piece: softer than `ease_out`, so the eye can follow it.
+pub fn ease_slide(t: f32) -> f32 { 1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3) }
+/// How far the king has turned (radians) at `k` (0..1): it tips over, hits the board, rebounds a little and lies still.
+pub fn fall(k: f32) -> f32 {
+    let k = k.clamp(0.0, 1.0);
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    if k < 0.6 { 1.466 * (k / 0.6).powi(2) } else if k < 0.8 { mix(1.466, 1.344, ease_out((k - 0.6) / 0.2)) } else { mix(1.344, 1.396, (k - 0.8) / 0.2) }
+}
+
 /// Ease-out with a small overshoot, for things that "land" (a record, a counter that just changed).
 pub fn ease_out_back(t: f32) -> f32 {
     let (c1, c3) = (1.70158f32, 2.70158f32);
@@ -136,6 +161,14 @@ mod tests {
         assert!(ease_out(0.2) > 0.5, "an ease-out is already well along at 20%");
         assert!(ease_out_back(0.6) > 1.0, "the back curve overshoots");
         assert!(ease_in_out(0.25) < 0.25 && ease_in_out(0.75) > 0.75 && (ease_in_out(0.5) - 0.5).abs() < 1e-6, "slow-fast-slow");
+    }
+
+    #[test]
+    fn the_king_falls_and_lies_still() {
+        assert_eq!(fall(-1.0), 0.0);
+        assert!((fall(0.6) - 1.466).abs() < 1e-3 && fall(0.8) < fall(0.6) && (fall(1.0) - 1.396).abs() < 1e-3);
+        use shakmaty::Square;
+        assert!(slide(Square::E2, Square::E4) < slide(Square::A1, Square::H8) && slide(Square::A1, Square::H8) <= 0.23 * slow());
     }
 
     #[test]

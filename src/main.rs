@@ -10,6 +10,7 @@ mod motion;
 mod pgn;
 mod screens;
 mod setup;
+mod skin;
 mod sound;
 mod train;
 mod update;
@@ -23,75 +24,47 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use engine::{Engine, Ev, Job, Reply};
 use explain::{explain, val};
 use i18n::tl;
+pub(crate) use skin::{dark, light};
 use shakmaty::{fen::Fen, san::SanPlus, uci::UciMove, CastlingMode, Chess, Color, EnPassantMode, Move, Position, Role, Square};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
-
-/// Board colours (Settings): name, light square, dark square. The first is chess.com's green.
-pub(crate) const THEMES: [(&str, Color32, Color32); 5] = [
-    ("Verde", Color32::from_rgb(238, 238, 210), Color32::from_rgb(118, 150, 86)),
-    ("Castanho", Color32::from_rgb(240, 217, 181), Color32::from_rgb(181, 136, 99)),
-    ("Azul", Color32::from_rgb(222, 227, 230), Color32::from_rgb(140, 162, 173)),
-    ("Dourado", Color32::from_rgb(236, 222, 186), Color32::from_rgb(176, 136, 68)),
-    ("Cinzento", Color32::from_rgb(224, 224, 224), Color32::from_rgb(140, 140, 146)),
-];
-static THEME: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-fn theme() -> usize { THEME.load(std::sync::atomic::Ordering::Relaxed).min(THEMES.len() - 1) }
-fn light() -> Color32 { THEMES[theme()].1 }
-fn dark() -> Color32 { THEMES[theme()].2 }
-
-macro_rules! svgs {
-    ($($c:ident $r:ident $f:literal),*) => { [$((Color::$c, Role::$r, &include_bytes!(concat!("../assets/pieces/", $f, ".svg"))[..])),*] };
-}
-fn piece_svgs() -> [(Color, Role, &'static [u8]); 12] {
-    svgs!(White Pawn "wP", White Knight "wN", White Bishop "wB", White Rook "wR", White Queen "wQ", White King "wK",
-          Black Pawn "bP", Black Knight "bN", Black Bishop "bB", Black Rook "bR", Black Queen "bQ", Black King "bK")
-}
-
 
 /// Drawn by the user with the right mouse button, like chess.com. The u8 is the colour (0 default, 1 Shift, 2 Ctrl, 3 Alt).
 #[derive(Clone, Copy, PartialEq)]
 enum Mark { Square(Square, u8), Arrow(Square, Square, u8) }
 
 fn arrow_color(i: u8) -> Color32 {
-    [Color32::from_rgba_unmultiplied(255, 170, 0, 205), Color32::from_rgba_unmultiplied(21, 120, 27, 205),
-     Color32::from_rgba_unmultiplied(136, 32, 32, 205), Color32::from_rgba_unmultiplied(0, 48, 136, 205)][i as usize]
+    [Color32::from_rgba_unmultiplied(255, 170, 0, 170), Color32::from_rgba_unmultiplied(140, 200, 50, 180),
+     Color32::from_rgba_unmultiplied(240, 70, 55, 170), Color32::from_rgba_unmultiplied(60, 180, 240, 175)][i as usize]
 }
 fn square_color(i: u8) -> Color32 {
     [Color32::from_rgba_unmultiplied(235, 97, 80, 205), Color32::from_rgba_unmultiplied(172, 206, 89, 205),
      Color32::from_rgba_unmultiplied(255, 170, 0, 205), Color32::from_rgba_unmultiplied(82, 176, 220, 205)][i as usize]
 }
 
-/// Straight arrow, or an L-shaped one for a knight jump (long side first), ending in a head, in chess.com's
-/// proportions. It is built from pieces that never overlap, so a see-through colour stays even (no darker joints).
-fn draw_mark_arrow(p: &egui::Painter, a: Pos2, b: Pos2, cell: f32, col: Color32, knight: bool) {
-    let corner = knight.then(|| if (b.x - a.x).abs() > (b.y - a.y).abs() { Pos2::new(b.x, a.y) } else { Pos2::new(a.x, b.y) });
-    let (w, head_w, head_l) = (cell * 0.2, cell * 0.52, cell * 0.42);
-    let dir = (b - corner.unwrap_or(a)).normalized();
-    let tip = b - dir * cell * 0.06;
-    let base = tip - dir * head_l;
-    let shaft = |s: Pos2, e: Pos2| {
-        let n = { let d = (e - s).normalized(); Vec2::new(-d.y, d.x) * w / 2.0 };
-        p.add(egui::Shape::convex_polygon(vec![s + n, e + n, e - n, s - n], col, Stroke::NONE));
-    };
-    match corner {
-        Some(c) => {
-            let d1 = (c - a).normalized();
-            shaft(a, c + d1 * w / 2.0); // runs through the corner, so the second leg starts where it ends
-            shaft(c + dir * w / 2.0, base);
-        }
-        None => shaft(a, base),
-    }
-    let n = Vec2::new(-dir.y, dir.x) * head_w / 2.0;
-    p.add(egui::Shape::convex_polygon(vec![tip, base + n, base - n], col, Stroke::NONE));
-}
-
-const ANIM_SECS: f64 = 0.18;
-
-/// A piece sliding to `to` (the shown position's idx); `capture` is a piece fading out at `to`.
+/// A move being shown. The piece slides from its square, or settles from where the hand let go of it (`start`, in
+/// squares from the board's top left, `lift` times its size). With it go the piece it takes, which fades out, the rook
+/// of a castling, and the pawn that becomes something else when it lands.
 #[derive(Clone, Copy)]
-struct Anim { idx: usize, from: Square, to: Square, t0: f64, capture: Option<(Square, shakmaty::Piece)> }
+struct Anim { idx: usize, from: Square, to: Square, t0: f64, dur: f64, start: Option<Vec2>, lift: f32, capture: Option<(Square, shakmaty::Piece)>, rook: Option<(Square, Square)>, pawn: Option<shakmaty::Piece> }
+impl Anim {
+    fn of(before: &Chess, m: &Move, idx: usize, t0: f64) -> Option<Anim> {
+        let (from, to) = (m.from()?, dest(m));
+        let rook = m.is_castle().then(|| (m.to(), Square::from_coords(if to.file() == shakmaty::File::G { shakmaty::File::F } else { shakmaty::File::D }, to.rank())));
+        let pawn = m.promotion().and(before.board().piece_at(from));
+        Some(Anim { idx, from, to, t0, dur: motion::slide(from, to), start: None, lift: 1.0, capture: taken(before, m), rook, pawn })
+    }
+    /// Seconds until everything has settled.
+    fn len(&self) -> f64 { (self.dur + if self.pawn.is_some() { PROMO_SECS } else { 0.0 }).max(if self.rook.is_some() { motion::ROOK * motion::slow() } else { 0.0 }) }
+}
+const PROMO_SECS: f64 = 0.16;
+
+/// The piece a move takes, and where it stood (not the move's square when taking en passant).
+fn taken(before: &Chess, m: &Move) -> Option<(Square, shakmaty::Piece)> {
+    let sq = if m.is_en_passant() { Square::from_coords(m.to().file(), m.from()?.rank()) } else { m.to() };
+    m.capture().and_then(|_| before.board().piece_at(sq)).map(|p| (sq, p))
+}
 
 struct EngineEntry { name: String, known: Option<usize>, path: Option<PathBuf> }
 
@@ -277,7 +250,13 @@ struct App {
     anim: Option<Anim>,
     badge_t: (usize, f64),     // when the rating icon of position idx first appeared
     hints_t0: f64,             // when the current hints arrived (arrow fade-in)
-    skip_anim: bool,           // next move came from a drag: no slide
+    enter: Option<(Vec2, f32)>, // the next move's piece is already on the board at this place and size (dropped, or picked in the promotion column)
+    lift: (bool, f64),         // the piece in the hand: it was already selected; when it was picked up
+    back: Option<(Square, Vec2, f64, f64)>, // a piece dropped where it can't go returns: its square, from where, since when, how long
+    mate_t: (usize, f64, bool), // the position whose king falls, since when, and whether it has hit the board
+    board_rect: Rect,          // where the board was last drawn (for GAMBITO_MOUSE)
+    dev_mouse: usize,          // the next step of GAMBITO_MOUSE
+    looks: skin::Looks,
     rx: Receiver<Reply>,
     tex: HashMap<(Color, Role), egui::TextureHandle>,
     tpl: Option<vision::Templates>, // piece shapes for reading screenshots, made on first use
@@ -330,23 +309,14 @@ impl App {
         engines.extend(load_engines());
         if engines.is_empty() { engines.push(EngineEntry { name: "Stockfish 19".into(), known: Some(0), path: None }); } // reports "won't start"
         let exe = match (&engines[0].known, &engines[0].path) { (Some(k), _) => engine::path(&engine::known()[*k]), (_, Some(p)) => p.clone(), _ => PathBuf::new() };
-        let svgs = piece_svgs();
-        let t_pieces = std::time::Instant::now();
-        let mut tex = HashMap::new();
-        for (c, r, d) in svgs.iter() {
-            let px = vision::raster(d, 160);
-            let img = egui::ColorImage::from_rgba_premultiplied([160, 160], &px);
-            tex.insert((*c, *r), ctx.load_texture(format!("{c:?}{r:?}"), img, egui::TextureOptions::LINEAR));
-        }
-        if std::env::var_os("GAMBITO_PERF").is_some() { eprintln!("startup pieces (12 SVGs): {:.0} ms", t_pieces.elapsed().as_secs_f64() * 1000.0); }
         let mut app = App {
             pos: Chess::default(), hist: vec![], mvs: vec![], quality: vec![], view: None, review: None, reviewing: false, review_prog: (0, 0),
             reviewer: Engine::heavy(&exe, tx.clone(), ctx.clone()), book: timed("openings", book::Book::new), me: Color::White, flipped: false, sel: None, drag: None, last: None,
             elo: 1500, hints_on: true, hint_elo: 2200, tab: 0, expanded: [true, false, false], new_menu: false, panel_tab: 0, eval_shown: 50.0, art: HashMap::new(), show_picture: false, fen_text: String::new(), fen_editing: false, logo: load_logo(&ctx), playing: false, play_t: 0.0, game_idx: None, shot_requested: false, eval_cp: 0, eval_mate: false, both: false, hints: vec![], waiting_hint: false, hint_at: 0, game: None, hint_deep: false, hint_paused: false, thinking: false, msg: String::new(), toast: None, result: None, last_paste: -10.0, upd: Default::default(), upd_told: false, upd_asked: false,
             player: Engine::new(&exe, tx.clone(), ctx.clone()),
             analyst: Engine::heavy(&exe, tx.clone(), ctx.clone()),
-            tx, ctx, engines, opp: 0, ana: 0, time: 0.0, anim: None, badge_t: (usize::MAX, 0.0), hints_t0: 0.0, skip_anim: false,
-            rx, tex, tpl: None, import: None, brush: None, loaded: None, pgn_text: String::new(), pgn_games: vec![], cc_user: String::new(), cc_query: String::new(),
+            tx, ctx, engines, opp: 0, ana: 0, time: 0.0, anim: None, badge_t: (usize::MAX, 0.0), hints_t0: 0.0, enter: None, lift: (false, 0.0), back: None, mate_t: (usize::MAX, 0.0, false), board_rect: Rect::NOTHING, dev_mouse: 0,
+            rx, tex: HashMap::new(), looks: skin::Looks::new(), tpl: None, import: None, brush: None, loaded: None, pgn_text: String::new(), pgn_games: vec![], cc_user: String::new(), cc_query: String::new(),
             cc_games: vec![], cc_archives: vec![], cc_loaded: 0, cc_busy: false, cc_err: String::new(), cc_site: 0, tab_t: (u8::MAX, 0.0), net_tx, net_rx, marks: vec![], mark_from: None, promo: None, resigned: false, check_t: (usize::MAX, 0.0), seen_tabs: 0, replay: true, my_games: load_my_games(),
             mode: Mode::Free, snapshot: None, puzzles: timed("puzzles", train::load_puzzles), progress: train::Progress::load(), rng: train::Rng::new(), pz_theme: None, lesson: None,
         };
@@ -359,7 +329,13 @@ impl App {
         if let Some(b) = i18n::setting("sound").and_then(|v| v.as_bool()) { sound::set_on(b); }
         // animations follow "Show animations in Windows" unless the user chose in Settings
         motion::set_on(i18n::setting("motion").and_then(|v| v.as_bool()).unwrap_or_else(motion::system_allows));
-        if let Some(t) = num("theme") { THEME.store(t as usize, std::sync::atomic::Ordering::Relaxed); }
+        if let Some(t) = num("theme") { skin::set_board(t as usize); }
+        if let Some(t) = num("pieces") { skin::set_set(t as usize); }
+        if let Some(t) = num("sounds") { sound::set_pack(t as usize); }
+        if let Some(v) = num("volume") { sound::set_volume(v as u32); }
+        // dev: GAMBITO_LOOK="5 1 1" = board, pieces, sounds, without touching settings.json
+        if let Ok(v) = std::env::var("GAMBITO_LOOK") { let n: Vec<usize> = v.split_whitespace().filter_map(|x| x.parse().ok()).collect(); if let [b, s, p] = n[..] { skin::set_board(b); skin::set_set(s); sound::set_pack(p); } }
+        timed("pieces", || app.fit_pieces(96));
         app.after_move();
         // dev hooks for checking the look without touching the screen:
         // GAMBITO_PGN=<file> GAMBITO_TAB=<0..5> GAMBITO_LESSON=<n> GAMBITO_SHOT=<png>
@@ -395,10 +371,12 @@ impl App {
         // GAMBITO_MOVES="f3 e5 g4 Qh4": plays these moves (both sides) on the board
         if let Ok(moves) = std::env::var("GAMBITO_MOVES") {
             app.both = true;
+            let marks = std::mem::take(&mut app.marks); // a move wipes the drawings
             for san in moves.split_whitespace() {
                 let Some(m) = san.parse::<shakmaty::san::San>().ok().and_then(|s| s.to_move(&app.pos).ok()) else { break };
                 if let Some(from) = m.from() { app.try_move(from, dest(&m)); }
             }
+            app.marks = marks;
         }
         app
     }
@@ -409,6 +387,7 @@ impl App {
         if self.loaded.take().is_some() { self.both = false; } // back to playing the engine
         self.pgn_games.clear();
         self.reset_history();
+        sound::play(sound::Snd::Start);
         self.me = me;
         self.flipped = me == Color::Black;
         self.sel = None;
@@ -484,17 +463,19 @@ impl App {
     }
 
     fn play(&mut self, mv: Move) {
-        sound::play(sound::for_move(&self.pos, &mv));
+        sound::play(sound::for_move(&self.pos, &mv, (!self.both).then_some(self.me)));
         self.marks.clear();
         let san = SanPlus::from_move(self.pos.clone(), mv.clone()).to_string();
         self.last = mv.from().map(|f| (f, dest(&mv)));
-        let capture = if mv.is_en_passant() { None } else { mv.capture().and_then(|_| self.pos.board().piece_at(mv.to()).map(|p| (mv.to(), p))) };
-        self.anim = match (mv.from(), self.skip_anim || !motion::on()) {
-            (Some(from), false) => Some(Anim { idx: self.hist.len() + 1, from, to: dest(&mv), t0: self.time, capture }),
-            _ => None,
-        };
-        self.skip_anim = false;
+        let enter = self.enter.take();
+        self.anim = Anim::of(&self.pos, &mv, self.hist.len() + 1, self.time).filter(|_| motion::on()).map(|a| match enter {
+            Some((start, lift)) => Anim { start: Some(start), lift, dur: motion::DROP * motion::slow(), pawn: None, ..a },
+            None => a,
+        });
+        self.back = None;
         self.badge_t.0 = usize::MAX;
+        self.check_t.0 = usize::MAX;
+        self.mate_t.0 = usize::MAX;
         let next = self.pos.clone().play(mv.clone()).unwrap();
         self.hist.push((std::mem::replace(&mut self.pos, next), san));
         self.mvs.push(mv);
@@ -507,7 +488,16 @@ impl App {
         self.after_move();
     }
 
+    /// Nothing in the hand, on its way back, or waiting to be promoted: the position is about to be another one.
+    pub(crate) fn empty_hand(&mut self) {
+        self.drag = None;
+        self.back = None;
+        self.enter = None;
+        self.promo = None;
+    }
+
     fn reset_history(&mut self) {
+        self.empty_hand();
         self.marks.clear();
         self.hist.clear();
         self.mvs.clear();
@@ -527,8 +517,7 @@ impl App {
         self.stop_deep_hint();
         self.save_my_game();
         self.result = Some((tl("Desististe").to_string(), tl("Vê na análise onde a partida mudou.").to_string(), 1, self.time));
-        self.notify(1, tl("Desististe"));
-        sound::play(sound::Snd::End);
+        sound::play(sound::Snd::Lose);
         self.start_review();
     }
 
@@ -596,7 +585,7 @@ impl App {
             (tl("A partida terminou.").to_string(), 2)
         };
         self.result = Some((title.clone(), line, kind, self.time));
-        self.notify(if kind == 1 { 1 } else { 0 }, title);
+        if !self.board_on_screen() { self.notify(if kind == 1 { 1 } else { 0 }, title); } // else the card over the board says it
         self.ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
     }
 
@@ -642,16 +631,14 @@ impl App {
         // one step forward/backward: slide the piece (backwards = reversed)
         self.anim = if to == old + 1 {
             let m = &self.mvs[old];
-            sound::play(sound::for_move(self.pos_at(old), m));
-            let capture = if m.is_en_passant() { None } else { m.capture().and_then(|_| self.pos_at(old).board().piece_at(m.to()).map(|p| (m.to(), p))) };
-            m.from().map(|from| Anim { idx: to, from, to: dest(m), t0: self.time, capture })
+            sound::play(sound::for_move(self.pos_at(old), m, (!self.both && self.loaded.is_none()).then_some(self.me)));
+            Anim::of(self.pos_at(old), m, to, self.time)
         } else if old > 0 && to == old - 1 {
-            let m = &self.mvs[to];
-            m.from().map(|from| Anim { idx: to, from: dest(m), to: from, t0: self.time, capture: None })
-        } else { None };
+            Anim::of(self.pos_at(to), &self.mvs[to], to, self.time).map(|a| Anim { from: a.to, to: a.from, capture: None, rook: a.rook.map(|(f, t)| (t, f)), pawn: None, ..a })
+        } else { None }.filter(|_| motion::on());
+        self.empty_hand();
         self.view = if to >= n { None } else { Some(to) };
         self.sel = None;
-        self.drag = None;
         self.request_hints(); // suggestions follow the position being shown
     }
 
@@ -675,7 +662,7 @@ impl App {
         let best = e0.and_then(|e| UciMove::from_ascii(e.1.as_bytes()).ok()?.to_move(prev).ok());
         let is_best = best.as_ref() == Some(mv);
         let only_move = e0.and_then(|e| e.2).map_or(false, |s| w0 - win_pct(s as f64) >= 15.0);
-        let class = if drop < 15.0 && self.book.name(&book::key(&after)).is_some() { Class::Book }
+        let class = if after.is_checkmate() { Class::Best } else if drop < 15.0 && self.book.name(&book::key(&after)).is_some() { Class::Book }
             else if (is_best || drop < 3.0) && w1 >= 45.0 && w0 < 85.0 && is_sacrifice(prev, mv) { Class::Brilliant }
             else if is_best && only_move && w1 >= 30.0 { Class::Great }
             else if is_best { Class::Best }
@@ -762,7 +749,8 @@ impl App {
     /// The promotion picked in the column: the move is played; None cancels it.
     fn promote(&mut self, role: Option<Role>) {
         let Some((from, to)) = self.promo.take() else { return };
-        let Some(role) = role else { self.sel = None; return };
+        let Some(role) = role else { self.sel = None; self.enter = None; return };
+        self.enter = Some((self.cell_of(to), 0.8)); // it is already there: it only settles
         let base = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
         if let Some(m) = base.legal_moves().into_iter().find(|m| m.from() == Some(from) && m.to() == to && m.promotion() == Some(role)) {
             if let Some(i) = self.view { self.truncate_to(i); }
@@ -784,19 +772,44 @@ impl App {
         }
     }
 
-    fn click(&mut self, sq: Square) {
-        if let (Some(brush), true) = (self.brush, self.import.is_some()) { self.edit_square(sq, brush); return; }
-        let base = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
-        if (self.thinking && self.view.is_none()) || base.is_game_over() || (!self.both && base.turn() != self.me) || !self.can_move(self.view.is_none()) { return; }
-        if let Some(s) = self.sel { if s != sq && self.try_move(s, sq) { return; } }
-        self.sel = match base.board().piece_at(sq) {
-            Some(p) if p.color == base.turn() && self.sel != Some(sq) => Some(sq),
-            _ => None,
-        };
+    /// A press on a square, with the left button. The move is made on the press when a piece was already selected;
+    /// otherwise my piece is picked up, and the release decides (`release`).
+    fn press(&mut self, sq: Square, movable: bool) {
+        if let Some(s) = self.sel.filter(|s| movable && *s != sq) { if self.try_move(s, sq) { return; } }
+        let base = self.pos_at(self.view.unwrap_or(self.hist.len()));
+        let mine = movable && base.board().piece_at(sq).is_some_and(|p| p.color == base.turn());
+        if mine {
+            sound::warm();
+            self.lift = (self.sel == Some(sq), self.time);
+            self.drag = Some(sq);
+        }
+        self.sel = mine.then_some(sq);
+    }
+
+    /// The piece in the hand is let go over `to` (None: off the board); `at` is its top left corner, in squares.
+    fn release(&mut self, to: Option<Square>, at: Vec2) {
+        let Some(from) = self.drag.take() else { return };
+        let lift = if motion::on() { motion::LIFT } else { 1.0 };
+        if let Some(to) = to.filter(|t| *t != from) {
+            self.enter = Some((at, lift));
+            if self.try_move(from, to) { return; }
+            self.enter = None;
+        }
+        // back home: quickly to the square it never left, a little slower when the move wasn't legal
+        if motion::on() { self.back = Some((from, at, self.time, if to == Some(from) { 0.09 } else { 0.19 } * motion::slow())); }
+        if to == Some(from) && self.lift.0 { self.sel = None; } // a click on the selected piece lets it go
+    }
+
+    /// A square's place on the screen, in squares from the board's top left.
+    fn cell_of(&self, sq: Square) -> Vec2 {
+        let (f, rk) = (u32::from(sq.file()), u32::from(sq.rank()));
+        let (c, r) = if self.flipped { (7 - f, rk) } else { (f, 7 - rk) };
+        Vec2::new(c as f32, r as f32)
     }
 
     /// Takes back my last move (and the engine's reply, if it already answered), so I can play something else.
     fn undo(&mut self) {
+        self.empty_hand();
         self.marks.clear();
         for _ in 0..2 {
             if let Some((p, _)) = self.hist.pop() { self.pos = p; self.mvs.pop(); self.quality.pop(); }
@@ -956,7 +969,7 @@ impl App {
     // ---------- screenshot import ----------
     /// Reads a board screenshot; true if it gave a legal position (now on the board, in Jogar).
     fn load_image(&mut self, img: image::RgbImage) -> bool {
-        match vision::read_board(&img, self.tpl.get_or_insert_with(|| vision::Templates::new(&piece_svgs()))) {
+        match vision::read_board(&img, self.tpl.get_or_insert_with(|| vision::Templates::new(&skin::known_shapes()))) {
             Ok(scan) => {
                 let white_top = vision::white_on_top(&scan.grid);
                 self.import = Some(Import { grid: scan.grid, sils: scan.sils, white_top, white_to_move: !white_top, edit: false });
@@ -1012,7 +1025,7 @@ impl App {
     /// Remember the piece shapes of the current (corrected) scan, so the next screenshots of this style read right.
     fn learn_import(&mut self) {
         let Some(i) = &self.import else { return };
-        let n = self.tpl.get_or_insert_with(|| vision::Templates::new(&piece_svgs())).learn(&i.grid, &i.sils);
+        let n = self.tpl.get_or_insert_with(|| vision::Templates::new(&skin::known_shapes())).learn(&i.grid, &i.sils);
         self.msg = tr!("Aprendi {} peças deste print. Os próximos prints com este estilo devem sair melhores.", n);
     }
 
@@ -1070,22 +1083,19 @@ impl App {
     // ---------- UI ----------
     fn board_ui(&mut self, ui: &mut egui::Ui, side: f32) {
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
+        self.board_rect = rect;
         let cell = side / 8.0;
         let flipped = self.flipped;
+        let now = self.time;
+        self.fit_pieces((cell * ui.ctx().pixels_per_point()).round() as u32);
         // when browsing with the arrow keys we draw an earlier position (read-only)
         let live = self.view.is_none();
         let shown: Chess = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
-        let last = match self.view { None => self.last, Some(0) => None, Some(i) => self.mvs.get(i - 1).and_then(|m| m.from().map(|f| (f, dest(m)))) };
         let to_sq = |p: Pos2| -> Option<Square> {
             if !rect.contains(p) { return None; }
-            let (c, r) = (((p.x - rect.left()) / cell) as u32, ((p.y - rect.top()) / cell) as u32);
+            let (c, r) = ((((p.x - rect.left()) / cell) as u32).min(7), (((p.y - rect.top()) / cell) as u32).min(7));
             let (f, rk) = if flipped { (7 - c, r) } else { (c, 7 - r) };
             Some(Square::from_coords(shakmaty::File::new(f), shakmaty::Rank::new(rk)))
-        };
-        let pos_of = |sq: Square| -> Pos2 {
-            let (f, rk) = (u32::from(sq.file()), u32::from(sq.rank()));
-            let (c, r) = if flipped { (7 - f, rk) } else { (f, 7 - rk) };
-            rect.min + Vec2::new(c as f32, r as f32) * cell
         };
 
         // moves are allowed on any shown position (playing from an earlier one drops the later moves)
@@ -1097,169 +1107,203 @@ impl App {
             [Role::Queen, Role::Knight, Role::Rook, Role::Bishop].into_iter().enumerate()
                 .map(|(k, r)| (Square::from_coords(to.file(), shakmaty::Rank::new((u32::from(to.rank()) as i32 + down * k as i32) as u32)), r)).collect()
         }).unwrap_or_default();
-        if !promo_col.is_empty() && (resp.clicked() || resp.secondary_clicked()) {
-            let at = resp.interact_pointer_pos().and_then(to_sq);
-            let pick = if resp.clicked() { promo_col.iter().find(|(s, _)| Some(*s) == at).map(|x| x.1) } else { None };
+        let promo_open = !promo_col.is_empty();
+        // egui can draw a frame twice: only the first time acts on the mouse
+        let first = ui.ctx().current_pass_index() == 0;
+        let (down, up, held) = ui.input(|i| (first && i.pointer.primary_pressed(), first && i.pointer.primary_released(), i.pointer.primary_down()));
+        let pressed = down && (resp.is_pointer_button_down_on() || resp.clicked());
+        let ptr = ui.ctx().pointer_interact_pos();
+        // a new press picks (the column may have opened on the press before, whose release must not count)
+        if promo_open && (pressed || first && resp.secondary_clicked()) {
+            let pick = if pressed { promo_col.iter().find(|(s, _)| Some(*s) == ptr.and_then(to_sq)).map(|x| x.1) } else { None };
             self.promote(pick);
         }
-        let promo_open = !promo_col.is_empty();
         // right button, chess.com style: drag = arrow, click = square; Shift / Ctrl / Alt pick the colour
         let mods = ui.input(|i| i.modifiers);
         let mark_col: u8 = if mods.shift { 1 } else if mods.ctrl || mods.command { 2 } else if mods.alt { 3 } else { 0 };
         // the square where the button went down (by the time a drag is recognised the pointer may be past it)
         if resp.drag_started_by(egui::PointerButton::Secondary) { self.mark_from = ui.input(|i| i.pointer.press_origin()).and_then(to_sq); }
-        if resp.drag_stopped_by(egui::PointerButton::Secondary) {
+        if first && resp.drag_stopped_by(egui::PointerButton::Secondary) {
             if let (Some(a), Some(b)) = (self.mark_from.take(), ui.ctx().pointer_interact_pos().and_then(to_sq)) {
                 self.toggle_mark(if a == b { Mark::Square(a, mark_col) } else { Mark::Arrow(a, b, mark_col) });
             }
         }
-        if resp.secondary_clicked() {
+        if first && resp.secondary_clicked() && !promo_open {
             if let Some(sq) = resp.interact_pointer_pos().and_then(to_sq) { self.toggle_mark(Mark::Square(sq, mark_col)); }
         }
-        // pieces move with the left button only; the right one is just for drawing
-        let left_down = resp.drag_started_by(egui::PointerButton::Primary) && !promo_open;
-        if (resp.clicked() || left_down) && !matches!(self.mode, Mode::Example) { self.marks.clear(); } // a left click wipes the drawings (not a lesson's arrows)
-        if left_down {
-            if let Some(sq) = resp.interact_pointer_pos().and_then(to_sq) {
-                if movable && shown.board().piece_at(sq).map_or(false, |p| p.color == shown.turn()) {
-                    self.sel = Some(sq);
-                    self.drag = Some(sq);
-                }
-            }
-        } else if resp.drag_stopped_by(egui::PointerButton::Primary) {
-            if let (Some(from), Some(to)) = (self.drag.take(), ui.ctx().pointer_interact_pos().and_then(to_sq)) {
-                if from != to {
-                    self.sel = None;
-                    self.skip_anim = true; // the piece is already under the cursor, no slide
-                    if !self.try_move(from, to) { self.skip_anim = false; self.sel = Some(from); }
-                }
-            }
-        } else if resp.clicked() && !promo_open {
-            if let Some(sq) = resp.interact_pointer_pos().and_then(to_sq) { self.click(sq); }
+        // the left button moves pieces, and answers on the press, not on the release
+        let hand = |q: Pos2| (rect.clamp(q) - rect.min) / cell - Vec2::splat(0.5); // the held piece's top left, in squares
+        if pressed {
+            if !matches!(self.mode, Mode::Example) { self.marks.clear(); } // a left press wipes the drawings (not a lesson's arrows)
+            if let (Some(sq), false, false) = (ptr.and_then(to_sq), promo_open, editing) { self.press(sq, movable); }
+        }
+        if up && self.drag.is_some() { if let Some(q) = ptr { self.release(to_sq(q), hand(q)); } }
+        if !held { self.drag = None; } // let go where the window couldn't see it
+        if let (true, Some(brush), Some(sq)) = (first && editing && resp.clicked(), self.brush, resp.interact_pointer_pos().and_then(to_sq)) { self.edit_square(sq, brush); }
+
+        // what is shown may have just changed
+        let live = self.view.is_none();
+        let shown: Chess = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
+        let shown_idx = self.view.unwrap_or(self.hist.len());
+        let last = match self.view { None => self.last, Some(0) => None, Some(i) => self.mvs.get(i - 1).and_then(|m| m.from().map(|f| (f, dest(m)))) };
+        let cells: [Vec2; 64] = std::array::from_fn(|i| self.cell_of(Square::new(i as u32)));
+        let pos_of = |sq: Square| rect.min + cells[u32::from(sq) as usize] * cell;
+        let legal: Vec<Move> = self.sel.filter(|_| movable).map(|s| shown.legal_moves().into_iter().filter(|m| m.from() == Some(s)).collect()).unwrap_or_default();
+        let over = if resp.hovered() || self.drag.is_some() { ptr.and_then(to_sq) } else { None };
+        if self.drag.is_some() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing); }
+        else if let Some(sq) = over.filter(|_| movable && !promo_open) {
+            if shown.board().piece_at(sq).is_some_and(|p| p.color == shown.turn()) { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
+            else if legal.iter().any(|m| dest(m) == sq) { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
         }
 
-        let p = ui.painter_at(rect);
-        let legal: Vec<Move> = self.sel.filter(|_| movable).map(|s| shown.legal_moves().into_iter().filter(|m| m.from() == Some(s)).collect()).unwrap_or_default();
+        let anim = self.anim.filter(|a| a.idx == shown_idx && now - a.t0 < a.len());
+        let landed = anim.map_or(0.0, |a| a.t0 + a.dur); // when the piece on its way arrives; 0 = nothing is moving (not `now`: that would push what waits for it forward for ever)
+        let mut moving = anim.is_some();
+        let p = ui.painter_at(rect.expand(cell * 0.3).intersect(ui.ctx().content_rect()));
+        self.draw_board(&p, rect);
+
+        // ---- the squares: last move, selection, drawings, check, coordinates, where the piece can go
+        let cls = if shown_idx > 0 { self.quality.get(shown_idx - 1).and_then(|q| q.as_ref()).map(|q| q.0) } else { None };
+        // in a review the last move takes the colour of its rating, as on chess.com
+        let hl = cls.filter(|_| self.review.is_some()).map_or(skin::highlight(), |c| c.color().gamma_multiply(0.55));
+        let textured = skin::highlight().a() != 128;
         let king_chk = if shown.is_check() { shown.board().king_of(shown.turn()) } else { None };
+        let font = f_semi((cell * 0.19).max(9.0));
         for i in 0..64u32 {
             let sq = Square::new(i);
             let r0 = Rect::from_min_size(pos_of(sq), Vec2::splat(cell));
-            let light = (u32::from(sq.file()) + u32::from(sq.rank())) % 2 == 1;
-            p.rect_filled(r0, 0.0, if light { crate::light() } else { crate::dark() });
-            if last.map_or(false, |(a, b)| a == sq || b == sq) || (movable && self.sel == Some(sq)) {
-                p.rect_filled(r0, 0.0, Color32::from_rgba_unmultiplied(255, 235, 59, 130));
-            }
-            for m in &self.marks { if let Mark::Square(ms, c) = m { if *ms == sq { p.rect_filled(r0, 0.0, square_color(*c)); } } }
+            let at = cells[i as usize];
+            let round = skin::square_corner(rect, at.x as u32, at.y as u32);
+            let light = sq.is_light();
+            if last.is_some_and(|(a, b)| a == sq || b == sq) { p.rect_filled(r0, round, hl); }
+            else if movable && self.sel == Some(sq) { p.rect_filled(r0, round, skin::highlight()); }
+            for m in &self.marks { if let Mark::Square(ms, c) = m { if *ms == sq { p.rect_filled(r0, round, square_color(*c)); } } }
             if king_chk == Some(sq) {
-                p.circle_filled(r0.center(), cell * 0.5, Color32::from_rgba_unmultiplied(230, 0, 0, 170));
-                // once, when the check appears on the live position: a ring spreads and fades (0.45 s)
-                let idx = self.view.unwrap_or(self.hist.len());
-                if live && motion::on() {
-                    if self.check_t.0 != idx { self.check_t = (idx, self.time); }
-                    let k = ((self.time - self.check_t.1) / 0.45) as f32;
-                    if k < 1.0 {
-                        let e = motion::ease_out(k);
-                        p.circle_stroke(r0.center(), cell * (0.5 + 0.55 * e), Stroke::new(cell * 0.06 * (1.0 - e), Color32::from_rgba_unmultiplied(255, 90, 80, (200.0 * (1.0 - e)) as u8)));
-                        ui.ctx().request_repaint();
-                    }
-                }
+                // once, when the check lands on the live position, the glow opens up
+                if self.check_t.0 != shown_idx { self.check_t = (shown_idx, if live { landed.max(now) } else { 0.0 }); }
+                let k = if motion::on() { ((now - self.check_t.1) / 0.22) as f32 } else { 1.0 };
+                if k < 1.0 { moving = true; }
+                let e = motion::ease_out(k);
+                if k > 0.0 { skin::draw_check(&p, r0.center(), cell * (0.6 + 0.4 * e), e); }
             }
             let txt = if light { crate::dark() } else { crate::light() };
-            let at_left = if self.flipped { sq.file() == shakmaty::File::H } else { sq.file() == shakmaty::File::A };
-            let at_bottom = if self.flipped { sq.rank() == shakmaty::Rank::Eighth } else { sq.rank() == shakmaty::Rank::First };
-            let font = egui::FontId::proportional((cell * 0.17).max(9.0));
-            if INNER_COORDS && at_left { p.text(r0.left_top() + Vec2::new(3.0, 2.0), egui::Align2::LEFT_TOP, sq.rank().char(), font.clone(), txt); }
-            if INNER_COORDS && at_bottom { p.text(r0.right_bottom() - Vec2::new(3.0, 1.0), egui::Align2::RIGHT_BOTTOM, sq.file().char(), font, txt); }
+            let pad = cell * 0.055;
+            if at.x == 0.0 { p.text(r0.left_top() + Vec2::new(pad, pad * 0.6), egui::Align2::LEFT_TOP, sq.rank().char(), font.clone(), txt); }
+            if at.y == 7.0 { p.text(r0.right_bottom() - Vec2::new(pad, pad * 0.4), egui::Align2::RIGHT_BOTTOM, sq.file().char(), font.clone(), txt); }
             if let Some(m) = legal.iter().find(|m| dest(m) == sq) {
-                let c = Color32::from_rgba_unmultiplied(0, 0, 0, 38);
-                if shown.board().piece_at(sq).is_some() || m.is_en_passant() { p.circle_stroke(r0.center(), cell * 0.45, Stroke::new(cell * 0.09, c)); } else { p.circle_filled(r0.center(), cell * 0.16, c); }
+                let c = Color32::from_black_alpha(if textured { 56 } else { 36 });
+                if shown.board().piece_at(sq).is_some() || m.is_en_passant() { p.circle_stroke(r0.center(), cell * 0.455, Stroke::new(cell * 0.09, c)); } else { p.circle_filled(r0.center(), cell * 0.165, c); }
             }
         }
-        let shown_idx = self.view.unwrap_or(self.hist.len());
-        // slide animation of the move just made (or stepped through with the arrow keys)
-        let anim = self.anim.filter(|a| a.idx == shown_idx && self.time - a.t0 < ANIM_SECS);
-        let ease = anim.map_or(1.0, |a| 1.0 - (1.0 - ((self.time - a.t0) / ANIM_SECS).clamp(0.0, 1.0) as f32).powi(3));
-        let draw_piece = |pc: shakmaty::Piece, at: Pos2, tint: Color32| {
-            p.image(self.tex[&(pc.color, pc.role)].id(), Rect::from_min_size(at, Vec2::splat(cell)),
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
-        };
+        if let Some(sq) = over.filter(|_| self.drag.is_some()) {
+            let at = cells[u32::from(sq) as usize];
+            p.rect_stroke(Rect::from_min_size(pos_of(sq), Vec2::splat(cell)), skin::square_corner(rect, at.x as u32, at.y as u32), Stroke::new(cell * 0.05, Color32::from_white_alpha(176)), egui::StrokeKind::Inside);
+        }
+
+        // ---- the pieces
+        let size = Vec2::splat(cell);
+        let full = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+        let at_cell = |c: Vec2, scale: f32| Rect::from_min_size(rect.min + c * cell, size).scale_from_center(scale);
+        let mated = if shown.is_checkmate() { shown.board().king_of(shown.turn()) } else { None };
+        // a piece on its way home (let go where it can't move)
+        let back = self.back.filter(|b| now - b.2 < b.3);
+        let rook = anim.and_then(|a| a.rook);
+        let hidden_pawn = self.promo.map(|x| x.0); // it stands on the last rank, as the column of four
         for i in 0..64u32 {
             let sq = Square::new(i);
-            if self.drag == Some(sq) || anim.map_or(false, |a| a.to == sq) { continue; }
-            if let Some(pc) = shown.board().piece_at(sq) { draw_piece(pc, pos_of(sq), Color32::WHITE); }
+            if self.drag == Some(sq) && ptr.is_some() || anim.is_some_and(|a| a.to == sq) || rook.is_some_and(|r| r.1 == sq) || back.is_some_and(|b| b.0 == sq) || mated == Some(sq) || hidden_pawn == Some(sq) { continue; }
+            if let Some(pc) = shown.board().piece_at(sq) { skin::draw_piece(&p, self.piece(pc), Rect::from_min_size(pos_of(sq), size), Color32::WHITE); }
         }
         if let Some(a) = anim {
-            if let Some((sq, pc)) = a.capture { draw_piece(pc, pos_of(sq), Color32::from_white_alpha((255.0 * (1.0 - ease)) as u8)); } // captured piece fades out
-            if let Some(pc) = shown.board().piece_at(a.to) { draw_piece(pc, pos_of(a.from) + (pos_of(a.to) - pos_of(a.from)) * ease, Color32::WHITE); }
+            let k = ((now - a.t0) / a.dur).clamp(0.0, 1.0) as f32;
+            if let Some((sq, pc)) = a.capture {
+                // the captured piece gives way as the other one arrives
+                let out = if a.start.is_some() { k } else { ((k - 0.3) / 0.6).clamp(0.0, 1.0) };
+                if out < 1.0 { p.image(self.piece(pc), at_cell(cells[u32::from(sq) as usize], 1.0 - 0.15 * out), full, Color32::from_white_alpha((255.0 * (1.0 - out)) as u8)); }
+            }
+            let between = |from: Vec2, to: Vec2, k: f32| from + (to - from) * motion::ease_slide(k);
+            if let Some((f, t)) = a.rook {
+                let k = ((now - a.t0) / (motion::ROOK * motion::slow())) as f32;
+                if let Some(pc) = shown.board().piece_at(t) { p.image(self.piece(pc), at_cell(between(cells[u32::from(f) as usize], cells[u32::from(t) as usize], k), 1.0), full, Color32::WHITE); }
+            }
+            if let Some(pc) = shown.board().piece_at(a.to) {
+                let to = cells[u32::from(a.to) as usize];
+                let c = between(a.start.unwrap_or(cells[u32::from(a.from) as usize]), to, k);
+                let mut scale = a.lift + (1.0 - a.lift) * motion::ease_slide(k);
+                let mut shown_pc = pc;
+                if let Some(pawn) = a.pawn { if k < 1.0 { shown_pc = pawn; } else { scale = 0.8 + 0.2 * motion::ease_out(((now - a.t0 - a.dur) / PROMO_SECS) as f32); } }
+                let r = at_cell(c, scale);
+                if a.lift > 1.0 { skin::draw_lifted(&p, self.piece(shown_pc), r, (scale - 1.0) / (motion::LIFT - 1.0)); } else { p.image(self.piece(shown_pc), r, full, Color32::WHITE); }
+            }
+        }
+        // the beaten king falls, once the mating piece has landed
+        if let Some((sq, pc)) = mated.and_then(|k| shown.board().piece_at(k).map(|p| (k, p))) {
+            if self.mate_t.0 != shown_idx { self.mate_t = (shown_idx, landed.max(now) + 0.2, false); }
+            let k = if motion::on() { ((now - self.mate_t.1) / motion::FALL) as f32 } else { 1.0 };
+            if k < 1.0 { moving = true; }
+            if k >= 0.6 && !std::mem::replace(&mut self.mate_t.2, true) && k < 1.0 { sound::play(sound::Snd::Tap); }
+            skin::draw_fallen(&p, self.piece(pc), Rect::from_min_size(pos_of(sq), size), motion::fall(k));
+        }
+        let mid = |sq: Square| pos_of(sq) + size / 2.0;
+        // checkmate: a crown on the winner's king
+        if let (true, Some(k)) = (mated.is_some(), shown.board().king_of(!shown.turn())) {
+            let b = pos_of(k) + Vec2::new(cell * 0.84, cell * 0.16);
+            p.circle_filled(b + Vec2::new(0.0, cell * 0.015), cell * 0.18, Color32::from_black_alpha(70));
+            p.circle_filled(b, cell * 0.17, GOLD);
+            ico(&p, Ico::Crown, b, cell * 0.2, Color32::from_rgb(26, 18, 4));
+        }
+        // the rating of the last move lands on the corner of its square, after the piece
+        if let Some(class) = cls {
+            if self.badge_t.0 != shown_idx { self.badge_t = (shown_idx, now); }
+            let t0 = self.badge_t.1.max(landed);
+            let t = if motion::on() { ((now - t0) / 0.24).clamp(0.0, 1.0) as f32 } else { 1.0 };
+            if t < 1.0 { moving = true; }
+            let c = pos_of(dest(&self.mvs[shown_idx - 1])) + Vec2::new(cell * 0.86, cell * 0.14);
+            if now >= t0 { draw_icon(&p, c, cell * 0.19 * (0.6 + 0.4 * motion::ease_out_back(t)), class); }
+        }
+        // top-3 arrows (fade in)
+        let fade = ((now - self.hints_t0) / 0.25).clamp(0.0, 1.0) as f32;
+        for (i, h) in self.hints.iter().enumerate().filter(|_| !promo_open) {
+            let col = Color32::from_rgba_unmultiplied(10, 123, 214, ([190.0, 135.0, 90.0][i] * fade) as u8);
+            skin::draw_arrow(&p, mid(h.from), mid(h.to), cell, col, skin::knight_jump(h.from, h.to));
+            // rank badge on the destination square (top-left corner; top-right is for the move rating icon)
+            let badge = mid(h.to) + Vec2::new(-cell * 0.33, -cell * 0.33);
+            p.circle_filled(badge, cell * 0.14, Color32::from_rgba_unmultiplied(10, 123, 214, (255.0 * fade) as u8));
+            p.text(badge, egui::Align2::CENTER_CENTER, i + 1, f_semi(cell * 0.19), Color32::from_white_alpha((255.0 * fade) as u8));
         }
         // arrows drawn by the user (above the pieces) + the one being dragged
         let preview = if resp.dragged_by(egui::PointerButton::Secondary) {
-            self.mark_from.zip(ui.ctx().pointer_interact_pos().and_then(to_sq)).filter(|(a, b)| a != b).map(|(a, b)| Mark::Arrow(a, b, mark_col))
+            self.mark_from.zip(ptr.and_then(to_sq)).filter(|(a, b)| a != b).map(|(a, b)| Mark::Arrow(a, b, mark_col))
         } else { None };
-        for m in self.marks.iter().copied().chain(preview) {
-            if let Mark::Arrow(a, b, c) = m {
-                let (ca, cb) = (pos_of(a) + Vec2::splat(cell / 2.0), pos_of(b) + Vec2::splat(cell / 2.0));
-                let df = (u32::from(a.file()) as i32 - u32::from(b.file()) as i32).abs();
-                let dr = (u32::from(a.rank()) as i32 - u32::from(b.rank()) as i32).abs();
-                draw_mark_arrow(&p, ca, cb, cell, arrow_color(c), (df, dr) == (1, 2) || (df, dr) == (2, 1));
-            }
-        }
-        // checkmate: a crown on the winner's king, a mark on the mated one
-        if shown.is_checkmate() {
-            let loser = shown.turn();
-            for (c, win) in [(!loser, true), (loser, false)] {
-                if let Some(k) = shown.board().king_of(c) {
-                    let b = pos_of(k) + Vec2::new(cell * 0.8, cell * 0.2);
-                    p.circle_filled(b, cell * 0.17, if win { GOLD } else { Color32::from_rgb(214, 48, 49) });
-                    p.circle_stroke(b, cell * 0.17, Stroke::new(cell * 0.02, Color32::WHITE));
-                    if win { ico(&p, Ico::Crown, b, cell * 0.2, Color32::from_rgb(26, 18, 4)); }
-                    else { p.text(b, egui::Align2::CENTER_CENTER, "#", f_semi(cell * 0.2), Color32::WHITE); }
-                }
-            }
-        }
-        // rating icon of the last move shown, on its destination square (top-right corner, like chess.com); pops in
-        let cls = if shown_idx > 0 { self.quality.get(shown_idx - 1).and_then(|q| q.as_ref()).map(|q| q.0) } else { None };
-        if let Some(class) = cls {
-            if self.badge_t.0 != shown_idx { self.badge_t = (shown_idx, self.time); }
-            let t = ((self.time - self.badge_t.1) / 0.28).clamp(0.0, 1.0) as f32;
-            let (c1, c3) = (1.70158f32, 2.70158f32);
-            let pop = 1.0 + c3 * (t - 1.0).powi(3) + c1 * (t - 1.0).powi(2); // ease-out-back: overshoots then settles
-            let c = pos_of(dest(&self.mvs[shown_idx - 1])) + Vec2::new(cell * 0.82, cell * 0.18);
-            draw_icon(&p, c, cell * 0.17 * pop.max(0.01), class);
-        }
-        // top-3 arrows (fade in)
-        let fade = ((self.time - self.hints_t0) / 0.25).clamp(0.0, 1.0) as f32;
-        for (i, h) in self.hints.iter().enumerate().filter(|_| !promo_open) {
-            let col = Color32::from_rgba_unmultiplied(10, 123, 214, ([210.0, 150.0, 100.0][i] * fade) as u8);
-            let (a, b) = (pos_of(h.from) + Vec2::splat(cell / 2.0), pos_of(h.to) + Vec2::splat(cell / 2.0));
-            let dir = (b - a).normalized();
-            let tip = b - dir * cell * 0.12;
-            let base = tip - dir * cell * 0.32;
-            let n = Vec2::new(-dir.y, dir.x) * cell * 0.17;
-            p.line_segment([a, base], Stroke::new(cell * 0.14, col));
-            p.add(egui::Shape::convex_polygon(vec![tip, base + n, base - n], col, Stroke::NONE));
-            // rank badge on the destination square (top-left corner; top-right is for the move rating icon)
-            let badge = b + Vec2::new(-cell * 0.3, -cell * 0.3);
-            p.circle_filled(badge, cell * 0.17, Color32::from_rgba_unmultiplied(10, 123, 214, (255.0 * fade) as u8));
-            p.circle_stroke(badge, cell * 0.17, Stroke::new(cell * 0.025, Color32::from_white_alpha((255.0 * fade) as u8)));
-            p.text(badge, egui::Align2::CENTER_CENTER, i + 1, egui::FontId::proportional(cell * 0.22), Color32::from_white_alpha((255.0 * fade) as u8));
+        for (m, k) in self.marks.iter().copied().map(|m| (m, 1.0)).chain(preview.map(|m| (m, 0.8))) {
+            if let Mark::Arrow(a, b, c) = m { skin::draw_arrow(&p, mid(a), mid(b), cell, arrow_color(c).gamma_multiply(k), skin::knight_jump(a, b)); }
         }
         if promo_open {
-            p.rect_filled(rect, 0.0, Color32::from_black_alpha(110));
+            p.rect_filled(rect, skin::corner(rect), Color32::from_black_alpha(90));
+            let col = promo_col.iter().map(|(sq, _)| Rect::from_min_size(pos_of(*sq), size)).reduce(Rect::union).unwrap_or(rect);
+            let r = (cell * 0.08) as u8;
+            p.rect_filled(col.translate(Vec2::new(0.0, cell * 0.06)).expand(cell * 0.03), r, Color32::from_black_alpha(80));
+            p.rect_filled(col, r, Color32::from_rgb(246, 243, 235));
             let color = shown.turn();
             for (sq, role) in &promo_col {
-                let r = Rect::from_min_size(pos_of(*sq), Vec2::splat(cell));
-                let hot = ui.ctx().pointer_hover_pos().is_some_and(|h| r.contains(h));
-                p.rect_filled(r.shrink(2.0), cell * 0.5, if hot { GOLD } else { Color32::from_rgb(240, 236, 226) });
-                p.image(self.tex[&(color, *role)].id(), r.shrink(cell * 0.08), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                let r = Rect::from_min_size(pos_of(*sq), size);
+                let hot = over == Some(*sq);
+                if hot { p.rect_filled(r.shrink(cell * 0.05), cell * 0.08, GOLD); }
+                p.image(self.tex[&(color, *role)].id(), r.shrink(if hot { 0.0 } else { cell * 0.06 }), full, Color32::WHITE);
             }
+            if over.is_some() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
         }
-        if let (Some(d), Some(ptr)) = (self.drag, ui.ctx().pointer_interact_pos()) {
-            if let Some(pc) = shown.board().piece_at(d) {
-                p.image(self.tex[&(pc.color, pc.role)].id(), Rect::from_center_size(ptr, Vec2::splat(cell)),
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-            }
+        if let Some((sq, from, t0, dur)) = back {
+            moving = true;
+            let k = motion::ease_slide(((now - t0) / dur) as f32);
+            if let Some(pc) = shown.board().piece_at(sq) { skin::draw_lifted(&p, self.piece(pc), at_cell(from + (cells[u32::from(sq) as usize] - from) * k, motion::LIFT + (1.0 - motion::LIFT) * k), 1.0 - k); }
         }
+        if let (Some(d), Some(q)) = (self.drag, ptr) {
+            let k = if motion::on() { motion::ease_out(((now - self.lift.1) / 0.1) as f32) } else { 1.0 };
+            if k < 1.0 { moving = true; }
+            if let Some(pc) = shown.board().piece_at(d) { skin::draw_lifted(&p, self.piece(pc), at_cell(hand(q), 1.0 + (motion::LIFT - 1.0) * k), k); }
+        }
+        if moving { ui.ctx().request_repaint(); }
     }
 }
 
@@ -1314,6 +1358,30 @@ impl eframe::App for App {
         if let Some(p) = dropped { self.open_file(&p); }
     }
 
+    /// Dev: GAMBITO_MOUSE="3.0:d:e2 3.3:m:e4 3.6:u:e4" moves the mouse over the board by itself: at that second, d / u =
+    /// left button down / up, r / t = right button down / up, m = move there,
+    /// n = the right arrow key (the square doesn't matter).
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        static STEPS: std::sync::OnceLock<Vec<(f64, char, Square)>> = std::sync::OnceLock::new();
+        let steps = STEPS.get_or_init(|| std::env::var("GAMBITO_MOUSE").unwrap_or_default().split_whitespace().filter_map(|t| {
+            let mut it = t.split(':');
+            Some((it.next()?.parse().ok()?, it.next()?.chars().next()?, it.next()?.parse().ok()?))
+        }).collect());
+        // a window opened to be photographed ignores the real mouse, so nobody's hand changes the picture
+        if dev_window() { raw.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerGone | egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. })); }
+        let Some(&(at, kind, sq)) = steps.get(self.dev_mouse) else { return };
+        ctx.request_repaint();
+        if self.time < at { return; }
+        self.dev_mouse += 1;
+        let pos = self.board_rect.min + (self.cell_of(sq) + Vec2::splat(0.5)) * self.board_rect.width() / 8.0;
+        if kind == 'n' { for pressed in [true, false] { raw.events.push(egui::Event::Key { key: egui::Key::ArrowRight, physical_key: None, pressed, repeat: false, modifiers: Default::default() }); } return; }
+        raw.events.push(egui::Event::PointerMoved(pos));
+        if kind != 'm' {
+            let button = if matches!(kind, 'd' | 'u') { egui::PointerButton::Primary } else { egui::PointerButton::Secondary };
+            raw.events.push(egui::Event::PointerButton { pos, button, pressed: matches!(kind, 'd' | 'r'), modifiers: Default::default() });
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _f: &mut eframe::Frame) {
         let t0 = std::time::Instant::now();
         self.screens(ui); // src/screens.rs
@@ -1327,7 +1395,7 @@ impl eframe::App for App {
             let ms = ms + t0.elapsed().as_secs_f64() * 1000.0;
             if self.time - start >= 1.0 {
                 eprintln!("perf t={:.0} frames={} avg_ui={:.2}ms tab={} anim={} engines_busy={}", self.time, n + 1, (ms) / (n + 1) as f64, self.tab, self.anim.is_some(), self.thinking || self.waiting_hint);
-                if n + 1 > 40 { WHY.with(|w| eprintln!("   causes: {:?}", w.borrow())); }
+                if n > 0 { WHY.with(|w| eprintln!("   causes: {:?}", w.borrow())); }
                 WHY.with(|w| w.borrow_mut().clear());
                 ST.set((self.time, 0, 0.0));
             } else { ST.set((start, n + 1, ms)); }
@@ -1374,10 +1442,6 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
         add(ui);
     });
     ui.add_space(10.0);
-}
-
-fn piece_img(tex: &egui::TextureHandle, size: f32) -> egui::Image<'static> {
-    egui::Image::new(egui::load::SizedTexture::new(tex.id(), Vec2::splat(size)))
 }
 
 /// Evaluation pill: cream when white is better, dark when black is.
@@ -1814,7 +1878,8 @@ impl App {
                         egui::Frame::new().fill(CARD2).stroke(Stroke::new(1.0, LINE)).corner_radius(13.0).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
                             ui.set_width(left_w - 26.0);
                             ui.horizontal(|ui| {
-                                ui.add(piece_img(&self.tex[&(h.color, h.role)], 34.0));
+                                let (r, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
+                                self.piece_tile(ui.painter(), r, shakmaty::Piece { color: h.color, role: h.role });
                                 ui.label(semi(&h.san, 32.0));
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| eval_pill(ui, &h.ev, h.white_cp >= 0, 20.0));
                             });
@@ -2037,6 +2102,9 @@ fn migrate_old_data() {
     }
 }
 
+/// Dev only: the window is for a picture (GAMBITO_SHOT) or drives itself (GAMBITO_MOUSE).
+fn dev_window() -> bool { std::env::var_os("GAMBITO_SHOT").is_some() || std::env::var_os("GAMBITO_MOUSE").is_some() }
+
 /// Dev only: GAMBITO_SIZE=1280x800 opens the window at that size.
 fn dev_size() -> Option<[f32; 2]> {
     let v = std::env::var("GAMBITO_SIZE").ok()?;
@@ -2048,10 +2116,11 @@ fn main() -> eframe::Result {
     if let Some(m) = setup::mode() { i18n::init(); return setup::run(m); } // Gambito-Setup.exe / --uninstall
     migrate_old_data();
     i18n::init();
-    let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size(dev_size().unwrap_or([1366.0, 860.0])).with_min_inner_size([1000.0, 680.0]).with_title("Gambito").with_icon(std::sync::Arc::new(app_icon())),
+    let mut opts = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size(dev_size().unwrap_or([1366.0, 860.0])).with_min_inner_size([1000.0, 680.0]).with_active(!dev_window()).with_title("Gambito").with_icon(std::sync::Arc::new(app_icon())),
         ..Default::default()
     };
+    if dev_window() { opts.viewport = opts.viewport.with_position([-6000.0, 60.0]); } // off the screen: in nobody's way, and the real mouse can't wake it
     eframe::run_native("Gambito", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
 
@@ -2092,8 +2161,10 @@ mod tests {
 /// Round rating badge. Symbols the default font lacks (star, check, thumb, book) are drawn as shapes.
 fn draw_icon(p: &egui::Painter, c: Pos2, r: f32, class: Class) {
     let white = Color32::WHITE;
-    p.circle_filled(c, r, class.color());
-    p.circle_stroke(c, r, Stroke::new(r * 0.12, white));
+    // a coin: a soft shadow, a darker rim below, the face
+    p.circle_filled(c + Vec2::new(0.0, r * 0.14), r * 1.04, Color32::from_black_alpha(60));
+    p.circle_filled(c + Vec2::new(0.0, r * 0.07), r, class.color().lerp_to_gamma(Color32::BLACK, 0.28));
+    p.circle_filled(c - Vec2::new(0.0, r * 0.03), r * 0.97, class.color());
     let u = r * 0.58; // unit length inside the badge
     let pt = |x: f32, y: f32| c + Vec2::new(x * u, y * u);
     let poly = |pts: Vec<Pos2>| p.add(egui::Shape::convex_polygon(pts, white, Stroke::NONE));
@@ -2121,7 +2192,7 @@ fn draw_icon(p: &egui::Painter, c: Pos2, r: f32, class: Class) {
         }
         _ => {
             let g = class.glyph();
-            p.text(c, egui::Align2::CENTER_CENTER, g, egui::FontId::proportional(r * if g.len() > 1 { 1.05 } else { 1.3 }), white);
+            p.text(c, egui::Align2::CENTER_CENTER, g, f_semi(r * if g.len() > 1 { 1.2 } else { 1.4 }), white);
         }
     }
 }
