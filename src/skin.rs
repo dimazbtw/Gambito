@@ -1,7 +1,7 @@
 //! How the board looks: boards (flat colours or a texture), piece sets and the themes that bundle them with a sound
 //! pack. The Gambito pieces are one drawing (assets/pieces/gambito) in several materials: the files have {tokens}
 //! where the colours go. Everything that draws a board goes through `draw_board`, the mini-games included.
-use crate::{App, GOLD, GOLD_BG, LINE};
+use crate::{App, GOLD, GOLD_BG, LINE, UV};
 use eframe::egui::{self, Color32, CornerRadius, Mesh, Pos2, Rect, Shape, Stroke, TextureHandle, Vec2};
 use shakmaty::{Color, Piece, Role};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -15,7 +15,7 @@ const fn textured(name: &'static str, l: [u8; 3], d: [u8; 3], key: &'static str,
     Board { name, light: Color32::from_rgb(l[0], l[1], l[2]), dark: Color32::from_rgb(d[0], d[1], d[2]), tex: Some((key, webp)) }
 }
 /// The order is what settings.json keeps ("theme"): add new ones at the end.
-pub(crate) static BOARDS: [Board; 8] = [
+pub(crate) static BOARDS: [Board; 12] = [
     flat("Verde", [235, 236, 208], [115, 149, 82]),
     flat("Castanho", [240, 217, 181], [181, 136, 99]),
     flat("Azul", [222, 227, 230], [140, 162, 173]),
@@ -24,6 +24,10 @@ pub(crate) static BOARDS: [Board; 8] = [
     textured("Nogueira", [240, 216, 173], [138, 91, 56], "walnut", include_bytes!("../assets/boards/walnut.webp")),
     textured("Mármore", [241, 239, 234], [100, 121, 115], "marble", include_bytes!("../assets/boards/marble.webp")),
     textured("Ónix", [233, 215, 171], [95, 87, 79], "onyx", include_bytes!("../assets/boards/onyx.webp")),
+    textured("Gelo", [233, 244, 250], [127, 167, 198], "ice", include_bytes!("../assets/boards/ice.webp")),
+    textured("Lava", [214, 197, 175], [110, 74, 59], "lava", include_bytes!("../assets/boards/lava.webp")),
+    textured("Oceano", [239, 224, 189], [58, 137, 150], "ocean", include_bytes!("../assets/boards/ocean.webp")),
+    textured("Galáxia", [221, 217, 243], [91, 99, 173], "galaxy", include_bytes!("../assets/boards/galaxy.webp")),
 ];
 
 /// The colours of one side of a set: outline, shaded side, body (top, bottom), lit edge, inner lines, their width, eyes.
@@ -46,7 +50,8 @@ pub(crate) const SET_COUNT: usize = SETS.len();
 pub(crate) fn set_name(k: usize) -> &'static str { SETS[k].0 }
 
 /// A look chosen with one click: name, board, pieces, sound pack.
-pub(crate) const THEMES: [(&str, usize, usize, usize); 3] = [("Clássico", 0, 0, 0), ("Nogueira", 5, 1, 1), ("Ónix e ouro", 7, 2, 0)];
+pub(crate) const THEMES: [(&str, usize, usize, usize); 7] = [("Clássico", 0, 0, 0), ("Nogueira", 5, 1, 1), ("Ónix e ouro", 7, 2, 0),
+    ("Gelo", 8, 0, 2), ("Lava", 9, 2, 1), ("Oceano", 10, 1, 2), ("Galáxia", 11, 0, 0)];
 
 static BOARD: AtomicUsize = AtomicUsize::new(0);
 static SET: AtomicUsize = AtomicUsize::new(0);
@@ -86,8 +91,7 @@ pub(crate) fn known_shapes() -> Vec<(Color, Role, Vec<u8>)> {
 }
 
 /// Sharp at their own size and smooth when drawn smaller (avatars, small boards).
-const SMOOTH: egui::TextureOptions = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
-const UV: Rect = Rect { min: Pos2::ZERO, max: Pos2::new(1.0, 1.0) };
+pub(crate) const SMOOTH: egui::TextureOptions = egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR };
 
 fn piece_tex(ctx: &egui::Context, set: usize, c: Color, r: Role, px: u32) -> TextureHandle {
     let img = egui::ColorImage::from_rgba_premultiplied([px as usize; 2], &crate::vision::raster(&piece_svg(set, c, r), px));
@@ -125,6 +129,9 @@ impl App {
         for c in Color::ALL { for r in Role::ALL { self.tex.insert((c, r), piece_tex(&self.ctx, set(), c, r, px)); } }
         self.looks.made = (set(), px);
     }
+
+    /// The look changed: the pieces are made again, at the size they had.
+    pub(crate) fn refit_pieces(&mut self) { self.fit_pieces(self.looks.want.0) }
 
     /// The board texture of the chosen look (None for flat colours), decoded once.
     fn board_tex(&mut self) -> Option<egui::TextureId> {
@@ -186,8 +193,8 @@ impl App {
 
 /// The frame of a picker's option: gold when chosen.
 pub(crate) fn option_frame(p: &egui::Painter, r: Rect, on: bool, hovered: bool) {
-    p.rect_filled(r, 12.0, if on { GOLD_BG } else if hovered { Color32::from_rgb(34, 34, 39) } else { crate::CARD2 });
-    p.rect_stroke(r, 12.0, Stroke::new(if on { 1.5 } else { 1.0 }, if on { GOLD } else { LINE }), egui::StrokeKind::Inside);
+    p.rect_filled(r, 5.0, if on { GOLD_BG } else if hovered { crate::CARD } else { crate::PANEL });
+    p.rect_stroke(r, 5.0, Stroke::new(if on { 2.0 } else { 1.0 }, if on { GOLD } else { LINE }), egui::StrokeKind::Inside);
 }
 
 pub(crate) fn corner(board: Rect) -> u8 { (board.width() / 110.0).clamp(1.0, 8.0) as u8 }

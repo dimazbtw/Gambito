@@ -1,8 +1,11 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::collections::VecDeque;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// An engine the installer (src/setup.rs) puts in `engines\` next to Gambito.exe, downloaded from its official
 /// release. scripts/fetch-engines.ps1 fetches the same files for development builds and tests.
@@ -52,7 +55,6 @@ pub enum Job {
     Hint { fen: String, depth: u32, children: Vec<(String, String, u8)> }, // every legal move: (uci, fen after it, 0 normal / 1 mate / 2 other game end)
     /// ends an uncapped hint search
     Stop,
-    Review { fens: Vec<String> },
 }
 
 #[derive(Clone)]
@@ -66,10 +68,8 @@ pub enum Reply {
     Play { fen: String, uci: String },
     /// `depth`: the depth the lines come from (an uncapped hint sends one of these per depth)
     Hint { fen: String, depth: u32, lines: Vec<Line> },
-    /// per position: see `Ev`; None if the position has no moves
-    Review { fens: Vec<String>, evals: Vec<Option<Ev>> },
-    /// positions of a whole-game review done so far, of how many
-    ReviewProgress(usize, usize),
+    /// one position of a game review (see `Reviewer`); None if it has no moves. `last`: no deeper one will follow
+    Eval { fen: String, ev: Option<Ev>, last: bool },
     /// the engine process could not start or died
     Dead(String),
 }
@@ -88,6 +88,149 @@ struct Caps {
     hash: bool,
 }
 
+type Lines = std::io::Lines<BufReader<ChildStdout>>;
+
+/// Starts the engine's process and reads what it can do; None if it won't start.
+fn start(exe: &Path, threads: usize, hash_mb: u32) -> Option<(Child, ChildStdin, Lines, Caps)> {
+    let mut child = Command::new(exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS: the engines never take the CPU from the interface
+        .creation_flags(0x0800_0000 | 0x0000_4000)
+        .spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    let mut lines = BufReader::new(child.stdout.take()?).lines();
+    let _ = writeln!(stdin, "uci");
+    let mut caps = Caps::default();
+    while let Some(Ok(l)) = lines.next() {
+        if l.trim() == "uciok" { break; }
+        let Some(rest) = l.strip_prefix("option name ") else { continue };
+        let t: Vec<&str> = rest.split_whitespace().collect();
+        let num = |k: &str| t.iter().position(|x| *x == k).and_then(|i| t.get(i + 1)).and_then(|v| v.parse::<u32>().ok());
+        match rest.split(" type ").next().unwrap_or("") {
+            "UCI_Elo" => caps.elo = num("min").zip(num("max")),
+            "UCI_LimitStrength" => caps.limit = true,
+            "Skill Level" => caps.skill = true,
+            "MultiPV" => caps.multipv = true,
+            "Threads" => caps.threads = true,
+            "Hash" => caps.hash = true,
+            _ => {}
+        }
+    }
+    if caps.threads { let _ = writeln!(stdin, "setoption name Threads value {threads}"); }
+    if caps.hash { let _ = writeln!(stdin, "setoption name Hash value {hash_mb}"); }
+    Some((child, stdin, lines, caps))
+}
+
+/// How deep a game is analysed: name, depth, and the most a position may take (ms).
+pub const LEVELS: [(&str, u32, u32); 4] = [("Rápida", 12, 400), ("Normal", 16, 1500), ("Profunda", 20, 3000), ("Máxima", 24, 5000)];
+
+/// The first look at each position: a quick one, with the two best moves.
+const FIRST: u32 = 14;
+
+#[derive(Default)]
+struct Todo { first: VecDeque<String>, deep: VecDeque<(String, Vec<(i32, String)>)> } // deep: with the lines of the first look
+struct Queue { todo: Mutex<Todo>, more: Condvar, closed: AtomicBool }
+
+/// Analyses the positions of a game, several at a time: each worker is an engine process with one thread, which is
+/// much faster over a whole game than one process with many threads. Every position gets a quick look first, so there
+/// is a review within seconds, and then a deep one for the best move only (half the work of two). A worker starts when there is work for it and
+/// its process quits after a while without any.
+pub struct Reviewer { q: Arc<Queue> }
+
+impl Reviewer {
+    pub fn new(exe: &Path, level: usize, out: Sender<Reply>, ctx: eframe::egui::Context) -> Self {
+        let q = Arc::new(Queue { todo: Default::default(), more: Condvar::new(), closed: AtomicBool::new(false) });
+        let (_, depth, ms) = LEVELS[level];
+        // most of the processor: the engines run below normal priority, so the interface stays smooth
+        let workers = std::thread::available_parallelism().map_or(2, |n| n.get() - n.get() / 5).clamp(1, 16);
+        for _ in 0..workers {
+            let (q, exe, out, ctx) = (q.clone(), exe.to_path_buf(), out.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let mut proc: Option<(Child, ChildStdin, Lines, Caps)> = None;
+                loop {
+                    let mut todo = q.todo.lock().unwrap();
+                    let (fen, quick) = loop {
+                        if q.closed.load(Relaxed) { if let Some(mut p) = proc { let _ = p.0.kill(); } return; }
+                        if let Some(f) = todo.first.pop_front() { break (f, None); }
+                        if let Some((f, l)) = todo.deep.pop_front() { break (f, Some(l)); }
+                        if proc.is_none() { todo = q.more.wait(todo).unwrap(); continue; }
+                        let (t, r) = q.more.wait_timeout(todo, std::time::Duration::from_secs(20)).unwrap();
+                        todo = t;
+                        if r.timed_out() && todo.first.is_empty() && todo.deep.is_empty() { if let Some(mut p) = proc.take() { let _ = p.0.kill(); } } // gives the memory back
+                    };
+                    drop(todo);
+                    if proc.is_none() {
+                        proc = start(&exe, 1, 32);
+                    }
+                    let d = if quick.is_some() { depth } else { depth.min(FIRST) };
+                    let found = proc.as_mut().and_then(|(_, stdin, lines, c)| {
+                        if c.multipv { let _ = writeln!(stdin, "setoption name MultiPV value {}", if quick.is_some() { 1 } else { 2 }); }
+                        evaluate(stdin, lines, &fen, d, ms)
+                    });
+                    let Some(found) = found else {
+                        if !q.closed.swap(true, Relaxed) { q.more.notify_all(); let _ = out.send(Reply::Dead(exe.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())); ctx.request_repaint(); }
+                        continue;
+                    };
+                    // a won or lost position, or one without moves, stays as it is
+                    let last = quick.is_some() || d == depth || found.first().is_none_or(|l| l.0.abs() >= 1000);
+                    let _ = out.send(Reply::Eval { fen: fen.clone(), ev: to_ev(&found, quick.as_deref().unwrap_or(&found)), last });
+                    if !last { q.todo.lock().unwrap().deep.push_back((fen, found)); q.more.notify_one(); }
+                    ctx.request_repaint_after(std::time::Duration::from_millis(60));
+                }
+            });
+        }
+        Reviewer { q }
+    }
+
+    /// Positions to evaluate; `first` puts them ahead of what is waiting (the move just played).
+    pub fn add(&self, fens: Vec<String>, first: bool) {
+        let mut todo = self.q.todo.lock().unwrap();
+        for f in fens {
+            todo.first.retain(|x| *x != f);
+            todo.deep.retain(|x| x.0 != f);
+            if first { todo.first.push_front(f) } else { todo.first.push_back(f) }
+        }
+        drop(todo);
+        self.q.more.notify_all();
+    }
+
+    /// Forgets what is still waiting: another game is on the board.
+    pub fn clear(&self) { *self.q.todo.lock().unwrap() = Todo::default(); }
+}
+
+impl Drop for Reviewer {
+    fn drop(&mut self) { self.q.closed.store(true, Relaxed); self.q.more.notify_all(); }
+}
+
+/// The evaluation of a position from its best line, and the best of the `others` that starts with another move.
+fn to_ev(lines: &[(i32, String)], others: &[(i32, String)]) -> Option<Ev> {
+    let (cp, mv) = lines.first()?.clone();
+    let second = others.iter().find(|o| o.1 != mv).map(|o| o.0);
+    Some((cp, mv, second))
+}
+
+/// One position at a depth (at most `ms`): its best lines (score, first move), none if it has no moves; None if the engine died.
+fn evaluate(stdin: &mut ChildStdin, lines: &mut Lines, fen: &str, depth: u32, ms: u32) -> Option<Vec<(i32, String)>> {
+    let _ = writeln!(stdin, "position fen {fen}\ngo depth {depth} movetime {ms}");
+    let mut cur: [Option<(i32, String)>; 2] = [None, None];
+    while let Some(Ok(l)) = lines.next() {
+        if l.starts_with("bestmove") {
+            return Some(cur.into_iter().flatten().collect());
+        }
+        if !l.starts_with("info") || !l.contains(" pv ") { continue; }
+        let t: Vec<&str> = l.split_whitespace().collect();
+        let get = |k: &str| t.iter().position(|x| *x == k);
+        let (Some(sc), Some(pv)) = (get("score"), get("pv")) else { continue };
+        let idx: usize = get("multipv").and_then(|m| t[m + 1].parse().ok()).unwrap_or(1);
+        if !(1..=2).contains(&idx) { continue; }
+        let v: i32 = t[sc + 2].parse().unwrap_or(0);
+        let cp = if t[sc + 1] == "mate" { if v > 0 { 1000 } else { -1000 } } else { v.clamp(-1000, 1000) };
+        cur[idx - 1] = Some((cp, t[pv + 1].to_string()));
+    }
+    None
+}
+
 pub struct Engine {
     tx: Sender<Job>,
 }
@@ -96,7 +239,7 @@ impl Engine {
     /// A light engine: one thread, 16 MB of hash (about 260 MB of memory). Enough to play a move at a set Elo.
     pub fn new(exe: &Path, out: Sender<Reply>, ctx: eframe::egui::Context) -> Self { Self::with(exe, out, ctx, 1, 16) }
 
-    /// An engine for analysis (suggestions, game review): a few threads and more hash, but never all the cores,
+    /// An engine for the suggestions: a few threads and more hash, but never all the cores,
     /// so the board stays smooth. Each extra thread costs about 28 MB; ten of them made 600 MB per engine.
     pub fn heavy(exe: &Path, out: Sender<Reply>, ctx: eframe::egui::Context) -> Self {
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
@@ -110,48 +253,13 @@ impl Engine {
             let label = exe.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
             let Ok(mut job) = rx.recv() else { return }; // no process until there is something to do
             'run: loop {
-            let Ok(mut child) = Command::new(&exe)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS: the engines never take the CPU from the interface
-                .creation_flags(0x0800_0000 | 0x0000_4000)
-                .spawn()
-            else {
+            let Some((mut child, mut stdin, mut lines, caps)) = start(&exe, threads, hash_mb) else {
                 let _ = out.send(Reply::Dead(label));
                 ctx.request_repaint();
                 return;
             };
-            let mut stdin = child.stdin.take().unwrap();
-            let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-            let _ = writeln!(stdin, "uci");
-            let mut caps = Caps::default();
-            while let Some(Ok(l)) = lines.next() {
-                if l.trim() == "uciok" {
-                    break;
-                }
-                if let Some(rest) = l.strip_prefix("option name ") {
-                    let name = rest.split(" type ").next().unwrap_or("");
-                    let t: Vec<&str> = rest.split_whitespace().collect();
-                    let num = |k: &str| t.iter().position(|x| *x == k).and_then(|i| t.get(i + 1)).and_then(|v| v.parse::<u32>().ok());
-                    match name {
-                        "UCI_Elo" => caps.elo = num("min").zip(num("max")),
-                        "UCI_LimitStrength" => caps.limit = true,
-                        "Skill Level" => caps.skill = true,
-                        "MultiPV" => caps.multipv = true,
-                        "Threads" => caps.threads = true,
-                        "Hash" => caps.hash = true,
-                        _ => {}
-                    }
-                }
-            }
-            if caps.threads { let _ = writeln!(stdin, "setoption name Threads value {threads}"); }
-            if caps.hash { let _ = writeln!(stdin, "setoption name Hash value {hash_mb}"); }
             loop {
-                if !matches!(job, Job::Review { .. }) {
-                    while let Ok(newer) = rx.try_recv() {
-                        job = newer; // only the latest play/hint request matters (reviews all count)
-                    }
-                }
+                while let Ok(newer) = rx.try_recv() { job = newer; } // only the latest request matters
                 let mut ok = false; // false if the engine's output ended before an answer
                 match job {
                     Job::Play { fen, elo } => {
@@ -184,43 +292,11 @@ impl Engine {
                             }
                         }
                     }
-                    Job::Review { fens } => {
-                        let _ = writeln!(stdin, "setoption name MultiPV value 2");
-                        let mut evals = vec![];
-                        ok = true;
-                        for fen in &fens {
-                            // depth 16, but at most 0.6 s a position (0.35 s for the rating of a single move, which is
-                            // asked after every move): a long game is still reviewed in under a minute
-                            let ms = if fens.len() <= 2 { 350 } else { 600 };
-                            let _ = writeln!(stdin, "position fen {fen}\ngo depth 16 movetime {ms}");
-                            let mut cur: [Option<(i32, String)>; 2] = [None, None];
-                            let mut got = false;
-                            while let Some(Ok(l)) = lines.next() {
-                                if l.starts_with("bestmove") { got = true; break; }
-                                if !l.starts_with("info") || !l.contains(" pv ") { continue; }
-                                let t: Vec<&str> = l.split_whitespace().collect();
-                                let get = |k: &str| t.iter().position(|x| *x == k);
-                                let (Some(sc), Some(pv)) = (get("score"), get("pv")) else { continue };
-                                let idx: usize = get("multipv").and_then(|m| t[m + 1].parse().ok()).unwrap_or(1);
-                                if !(1..=2).contains(&idx) { continue; }
-                                let v: i32 = t[sc + 2].parse().unwrap_or(0);
-                                let cp = if t[sc + 1] == "mate" { if v > 0 { 1000 } else { -1000 } } else { v.clamp(-1000, 1000) };
-                                cur[idx - 1] = Some((cp, t[pv + 1].to_string()));
-                            }
-                            if !got { ok = false; break; }
-                            let [first, second] = cur;
-                            evals.push(first.map(|(cp, mv)| (cp, mv, second.map(|s| s.0))));
-                            if fens.len() > 2 { let _ = out.send(Reply::ReviewProgress(evals.len(), fens.len())); ctx.request_repaint(); }
-                        }
-                        if ok {
-                            let _ = out.send(Reply::Review { fens, evals });
-                        }
-                    }
                     Job::Hint { fen, depth, children } => {
                         // A capped depth follows the hint Elo: short, understandable lines.
                         // Uncapped (depth 0): search until the next job, sending the lines at each finished depth.
                         let mut best: Vec<Line> = vec![];
-                        let mut reached = depth;
+                        let reached;
                         ok = true;
                         if caps.multipv {
                             let go = if depth == 0 { "go infinite".to_string() } else { format!("go depth {depth}") };
@@ -340,29 +416,56 @@ mod tests {
     #[test]
     fn review_fools_mate() {
         let (tx, rx) = channel();
-        let e = Engine::new(&path(&known()[0]), tx, eframe::egui::Context::default());
+        let r = Reviewer::new(&path(&known()[0]), 0, tx, eframe::egui::Context::default());
         let fens = [
             "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-            "rnbqkbnr/pppppppp/8/8/8/5P2/PPPPP1PP/RNBQKBNR b KQkq - 0 1",
-            "rnbqkbnr/pppp1ppp/8/4p3/8/5P2/PPPPP1PP/RNBQKBNR w KQkq - 0 2",
             "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2",
             "rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3",
         ];
-        e.send(Job::Review { fens: fens.iter().map(|s| s.to_string()).collect() });
-        let mut progress = 0;
-        loop {
-            match rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap() {
-                Reply::ReviewProgress(done, total) => { assert_eq!((done, total), (progress + 1, 5)); progress = done; }
-                Reply::Review { evals, .. } => {
-                    assert_eq!(progress, 5); // one progress step per position, before the result
-                    assert_eq!(evals.len(), 5);
-                    let e = evals[3].as_ref().unwrap();
-                    assert_eq!((e.0, e.1.as_str()), (1000, "d8h4"));
-                    assert!(evals[4].is_none());
-                    break;
-                }
-                _ => panic!(),
+        r.add(fens.iter().map(|s| s.to_string()).collect(), false);
+        let mut got = std::collections::HashMap::new();
+        while got.len() < fens.len() {
+            let Reply::Eval { fen, ev, .. } = rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap() else { panic!() };
+            got.insert(fen, ev);
+        }
+        let e = got[fens[1]].as_ref().unwrap();
+        assert_eq!((e.0, e.1.as_str()), (1000, "d8h4"));
+        assert!(got[fens[0]].is_some() && got[fens[2]].is_none());
+    }
+
+    // The second best comes from the quick look, and is never the best move itself.
+    #[test]
+    fn second_best() {
+        let l = |c: i32, m: &str| (c, m.to_string());
+        let quick = [l(50, "e2e4"), l(20, "d2d4")];
+        assert_eq!(to_ev(&[l(60, "e2e4")], &quick), Some((60, "e2e4".into(), Some(20))));
+        assert_eq!(to_ev(&[l(90, "g1f3")], &quick), Some((90, "g1f3".into(), Some(50))));
+        assert_eq!(to_ev(&quick, &quick), Some((50, "e2e4".into(), Some(20))));
+        assert_eq!(to_ev(&[], &[]), None);
+    }
+
+    // How long a whole game takes at each depth: cargo test --release review_speed -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn review_speed() {
+        // Kasparov - Topalov, 1999
+        let pgn = "1. e4 d6 2. d4 Nf6 3. Nc3 g6 4. Be3 Bg7 5. Qd2 c6 6. f3 b5 7. Nge2 Nbd7 8. Bh6 Bxh6 9. Qxh6 Bb7 10. a3 e5 11. O-O-O Qe7 12. Kb1 a6 13. Nc1 O-O-O 14. Nb3 exd4 15. Rxd4 c5 16. Rd1 Nb6 17. g3 Kb8 18. Na5 Ba8 19. Bh3 d5 20. Qf4+ Ka7 21. Rhe1 d4 22. Nd5 Nbxd5 23. exd5 Qd6 24. Rxd4 cxd4 25. Re7+ Kb6 26. Qxd4+ Kxa5 27. b4+ Ka4 28. Qc3 Qxd5 29. Ra7 Bb7 30. Rxb7 Qc4 31. Qxf6 Kxa3 32. Qxa6+ Kxb4 33. c3+ Kxc3 34. Qa1+ Kd2 35. Qb2+ Kd1 36. Bf1 Rd2 37. Rd7 Rxd7 38. Bxc4 bxc4 39. Qxh8 Rd3 40. Qa8 c3 41. Qa4+ Ke1 42. f4 f5 43. Kc1 Rd2 44. Qa7 1-0";
+        let (mut pos, moves) = crate::pgn::parse_games(pgn)[0].replay().unwrap();
+        let mut fens = vec![crate::fen_of(&pos)];
+        for m in moves { pos = shakmaty::Position::play(pos, m).unwrap(); fens.push(crate::fen_of(&pos)); }
+        std::fs::write(std::env::temp_dir().join("gambito_fens.txt"), fens.join("\n")).unwrap();
+        for (k, l) in LEVELS.iter().enumerate() {
+            let (tx, rx) = channel();
+            let t0 = std::time::Instant::now();
+            let r = Reviewer::new(&path(&known()[0]), k, tx, eframe::egui::Context::default());
+            r.add(fens.clone(), false);
+            let (mut seen, mut done, mut shown) = (std::collections::HashSet::new(), 0, 0.0);
+            while done < fens.len() {
+                let Reply::Eval { fen, last, .. } = rx.recv_timeout(std::time::Duration::from_secs(120)).unwrap() else { panic!() };
+                if seen.insert(fen) && seen.len() == fens.len() { shown = t0.elapsed().as_secs_f32(); }
+                done += last as usize;
             }
+            println!("{} positions, {}: first review {shown:.1} s, all {:.1} s", fens.len(), l.0, t0.elapsed().as_secs_f32());
         }
     }
 

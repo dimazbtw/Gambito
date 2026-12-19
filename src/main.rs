@@ -1,14 +1,17 @@
 #![windows_subsystem = "windows"]
 #[macro_use]
 mod i18n;
+mod art;
 mod book;
 mod chesscom;
 mod engine;
 mod explain;
 mod games;
+mod learn;
 mod motion;
 mod pgn;
 mod screens;
+mod settings;
 mod setup;
 mod skin;
 mod sound;
@@ -101,6 +104,7 @@ fn save_engines(list: &[EngineEntry]) {
 struct Hint { san: String, text: String, line: String, ev: String, white_cp: i32, role: Role, color: Color, from: Square, to: Square }
 
 /// Who played a loaded game (from PGN headers or chess.com).
+#[derive(Clone)]
 struct GameInfo { white: String, black: String, white_elo: Option<u32>, black_elo: Option<u32>, result: String, cc_acc: Option<(f64, f64)> }
 
 struct Import { grid: vision::Grid, sils: vision::Sils, white_top: bool, white_to_move: bool, edit: bool } // edit: opened by the board editor, not from a screenshot
@@ -123,8 +127,8 @@ struct PuzzleRun {
     undo_at: Option<f64>,    // when a wrong move is taken back
 }
 struct Drill { lesson: usize, goal: train::Goal, done: Option<bool>, hints: bool }
-/// The game that was on the board before a puzzle or lesson, put back when you return to Jogar.
-struct Snapshot { pos: Chess, hist: Vec<(Chess, String)>, mvs: Vec<Move>, quality: Vec<Option<(Class, Option<String>)>>, view: Option<usize>, review: Option<Review>, me: Color, flipped: bool, last: Option<(Square, Square)>, loaded: Option<GameInfo>, both: bool, game_idx: Option<(u8, usize)> }
+/// A game kept aside: while a puzzle or lesson has the board, or while other moves are tried in a game under review.
+struct Snapshot { pos: Chess, hist: Vec<(Chess, String)>, mvs: Vec<Move>, quality: Vec<Option<(Class, Option<String>)>>, view: Option<usize>, review: Option<Review>, me: Color, flipped: bool, last: Option<(Square, Square)>, loaded: Option<GameInfo>, both: bool, resigned: bool, reviewing: bool, game_idx: Option<(u8, usize)> }
 
 /// Turns shakmaty's English position error into something readable.
 fn pos_error(e: &str) -> String {
@@ -142,7 +146,6 @@ impl Class {
     fn label(self) -> &'static str {
         tl(["Brilhante", "Ótima", "Melhor jogada", "Excelente", "Boa", "Teoria", "Imprecisão", "Erro", "Gafe"][self as usize])
     }
-    fn sym(self) -> &'static str { ["!!", "!", "", "", "", "", "?!", "?", "??"][self as usize] }
     /// text drawn inside the board badge (empty = vector icon, see `draw_icon`)
     fn glyph(self) -> &'static str { ["!!", "!", "", "", "", "", "?!", "?", "??"][self as usize] }
     fn color(self) -> Color32 {
@@ -152,20 +155,36 @@ impl Class {
     }
 }
 
-/// Did the mover give up material (a piece, net of recaptures) that the opponent can take?
+/// What the side to move wins by capturing on `to`, when both sides take back with their cheapest piece.
+fn exchange(pos: &Chess, to: Square) -> i32 {
+    let Some(victim) = pos.board().role_at(to).filter(|r| *r != Role::King) else { return 0 };
+    let Some(m) = pos.legal_moves().into_iter().filter(|m| m.to() == to && m.capture().is_some()).min_by_key(|m| if m.role() == Role::King { 99 } else { val(m.role()) }) else { return 0 };
+    let next = pos.clone().play(m).unwrap();
+    (val(victim) as i32 - exchange(&next, to)).max(0)
+}
+
+/// Did the mover leave a piece (not a pawn) that the opponent can take and come out ahead?
 fn is_sacrifice(prev: &Chess, mv: &Move) -> bool {
     let after = prev.clone().play(mv.clone()).unwrap();
     let gained = mv.capture().map_or(0, val) as i32;
-    for m2 in after.legal_moves() {
-        let Some(cap) = m2.capture() else { continue };
-        if cap == Role::King || val(cap) < 3 { continue; }
-        let to = m2.to();
-        let after2 = after.clone().play(m2.clone()).unwrap();
-        let recapture = after2.legal_moves().iter().any(|m| m.to() == to && m.capture().is_some());
-        let net = val(cap) as i32 - if recapture { val(m2.role()) as i32 } else { 0 };
-        if net - gained >= 2 { return true; }
-    }
-    false
+    (after.board().by_color(prev.turn()) & !after.board().pawns()).into_iter().any(|sq| exchange(&after, sq) - gained >= 2)
+}
+
+/// The evaluations of a game as text: who made them, then a line per position ("cp move second", "-" = no moves).
+fn evals_text(by: &str, evals: &[Option<Ev>]) -> String {
+    evals.iter().fold(format!("{by}\n"), |s, e| s + &match e {
+        Some((cp, m, second)) => format!("{cp} {m} {}\n", second.map_or("-".into(), |v| v.to_string())),
+        None => "-\n".into(),
+    })
+}
+fn parse_evals(text: &str) -> Option<(String, Vec<Option<Ev>>)> {
+    let (by, rest) = text.split_once('\n')?;
+    let evals = rest.lines().map(|l| {
+        if l == "-" { return Some(None); }
+        let mut it = l.split(' ');
+        Some(Some((it.next()?.parse().ok()?, it.next()?.to_string(), it.next()?.parse().ok())))
+    }).collect::<Option<Vec<_>>>()?;
+    Some((by.to_string(), evals))
 }
 
 struct Row { class: Class, san: String, best_san: Option<String>, color: Color }
@@ -198,7 +217,11 @@ struct App {
     review: Option<Review>,
     reviewing: bool,
     review_prog: (usize, usize), // positions reviewed so far, of how many
-    reviewer: Engine,
+    reviewer: engine::Reviewer,
+    rev: (usize, usize),        // who reviews the games: index into engines, depth (engine::LEVELS)
+    evals: HashMap<String, (Option<Ev>, bool)>, // positions evaluated by that engine (FEN -> evaluation, and if it is the deep one)
+    review_by: String,          // which engine and depth made the review on screen
+    main: Option<(usize, Snapshot)>, // the game under review, kept while other moves are tried from its position n
     book: book::Book,
     me: Color,
     flipped: bool,
@@ -209,14 +232,20 @@ struct App {
     hints_on: bool,
     tab: u8,                   // 0 Principal, 1 Importar, 2 Análise (opened from Principal)
     expanded: [bool; 3],       // which suggestion lines show their explanation
-    new_menu: bool,            // the "Novo jogo" choices are open
+    menu: u8,                  // open menu of the panel's foot: 0 none, 1 Novo jogo, 2 Mais
+    menu_t: f64,               // when it opened (the click that opened it must not close it)
     panel_tab: u8,             // board screen panel: 0 Lances, 1 Sugestões, 2 Análise
     eval_shown: f32,           // evaluation bar, animated towards the latest evaluation (white %)
-    art: HashMap<&'static str, (egui::TextureHandle, [usize; 2])>, // pictures, decoded on first use
+    art: HashMap<String, egui::TextureHandle>, // pictures (art.rs), decoded on first use
+    face: [(&'static str, f64); 2], // the pose of the horse and of the wizard, and since when
+    an_view: u8,               // Analisar: 0 the ways in, 1 online games, 2 games played here
+    settings_on: usize,        // Definições: the section being read
+    settings_at: Option<usize>, // ... and the one to scroll to
+    demo: (usize, f64),        // the sample board in Definições: which move, and when it starts
+    stage: (usize, f64, usize, f64), // Jogos: the game on the stage and since when; the one wanted, and since when
     show_picture: bool,
     fen_text: String,
     fen_editing: bool,
-    logo: egui::TextureHandle, // the logo, black made transparent
     playing: bool,             // autoplay through the game
     play_t: f64,
     game_idx: Option<(u8, usize)>, // which list the open game came from: (0 chess.com / 1 PGN, index)
@@ -280,8 +309,6 @@ struct App {
     promo: Option<(Square, Square)>, // a promotion waiting for the piece to be picked
     resigned: bool,            // I gave up the game against the engine
     check_t: (usize, f64),     // the position whose check was last pulsed, and when
-    seen_tabs: u16,            // screens already opened this session (their entrance plays only the first time)
-    replay: bool,              // the current screen is on its first visit
     my_games: Vec<pgn::Game>,  // games played here against the engine (games.pgn), oldest first
     brush: Option<Option<shakmaty::Piece>>, // board editor: None = off, Some(None) = eraser, Some(Some(p)) = place p
     mode: Mode,
@@ -289,8 +316,15 @@ struct App {
     puzzles: Vec<train::Puzzle>,
     progress: train::Progress,
     rng: train::Rng,
-    pz_theme: Option<&'static str>, // theme filter of the Exercícios screen
+    pz_theme: Option<&'static str>, // the type of puzzle chosen in Exercícios (None = mixed)
+    pz_hub: bool,                   // Exercícios shows its types, not the puzzle on the board
+    pz_left: HashMap<Option<&'static str>, usize>, // puzzles left in the middle, by type
+    pz_counts: Option<[[usize; 4]; 3]>, // how many puzzles each type has
+    learn_sel: Option<usize>,       // Aprender: the lesson chosen on the path
+    preview: Option<learn::Preview>, // ... and its small board
     lesson: Option<usize>,          // lesson open in Aprender
+    step: usize,                    // which part of its text is being read
+    play_stop: usize,               // position where the automatic play stops
 }
 
 fn fen_of(p: &Chess) -> String {
@@ -298,7 +332,7 @@ fn fen_of(p: &Chess) -> String {
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext) -> Self {
+    fn new(cc: &eframe::CreationContext, book: std::thread::JoinHandle<book::Book>, puzzles: std::thread::JoinHandle<Vec<train::Puzzle>>) -> Self {
         let ctx = cc.egui_ctx.clone();
         setup_style(&ctx);
         let (tx, rx) = channel();
@@ -311,20 +345,22 @@ impl App {
         let exe = match (&engines[0].known, &engines[0].path) { (Some(k), _) => engine::path(&engine::known()[*k]), (_, Some(p)) => p.clone(), _ => PathBuf::new() };
         let mut app = App {
             pos: Chess::default(), hist: vec![], mvs: vec![], quality: vec![], view: None, review: None, reviewing: false, review_prog: (0, 0),
-            reviewer: Engine::heavy(&exe, tx.clone(), ctx.clone()), book: timed("openings", book::Book::new), me: Color::White, flipped: false, sel: None, drag: None, last: None,
-            elo: 1500, hints_on: true, hint_elo: 2200, tab: 0, expanded: [true, false, false], new_menu: false, panel_tab: 0, eval_shown: 50.0, art: HashMap::new(), show_picture: false, fen_text: String::new(), fen_editing: false, logo: load_logo(&ctx), playing: false, play_t: 0.0, game_idx: None, shot_requested: false, eval_cp: 0, eval_mate: false, both: false, hints: vec![], waiting_hint: false, hint_at: 0, game: None, hint_deep: false, hint_paused: false, thinking: false, msg: String::new(), toast: None, result: None, last_paste: -10.0, upd: Default::default(), upd_told: false, upd_asked: false,
+            reviewer: engine::Reviewer::new(&exe, 1, tx.clone(), ctx.clone()), rev: (0, 1), evals: HashMap::new(), review_by: String::new(), main: None, book: book.join().unwrap(), me: Color::White, flipped: false, sel: None, drag: None, last: None,
+            elo: 1500, hints_on: true, hint_elo: 2200, tab: 0, expanded: [true, false, false], menu: 0, menu_t: 0.0, face: [("", 0.0); 2], an_view: 0, settings_on: 0, settings_at: None, demo: (3, -100.0), stage: (usize::MAX, 0.0, usize::MAX, 0.0), panel_tab: 0, eval_shown: 50.0, art: HashMap::new(), show_picture: false, fen_text: String::new(), fen_editing: false, playing: false, play_t: 0.0, game_idx: None, shot_requested: false, eval_cp: 0, eval_mate: false, both: false, hints: vec![], waiting_hint: false, hint_at: 0, game: None, hint_deep: false, hint_paused: false, thinking: false, msg: String::new(), toast: None, result: None, last_paste: -10.0, upd: Default::default(), upd_told: false, upd_asked: false,
             player: Engine::new(&exe, tx.clone(), ctx.clone()),
             analyst: Engine::heavy(&exe, tx.clone(), ctx.clone()),
             tx, ctx, engines, opp: 0, ana: 0, time: 0.0, anim: None, badge_t: (usize::MAX, 0.0), hints_t0: 0.0, enter: None, lift: (false, 0.0), back: None, mate_t: (usize::MAX, 0.0, false), board_rect: Rect::NOTHING, dev_mouse: 0,
             rx, tex: HashMap::new(), looks: skin::Looks::new(), tpl: None, import: None, brush: None, loaded: None, pgn_text: String::new(), pgn_games: vec![], cc_user: String::new(), cc_query: String::new(),
-            cc_games: vec![], cc_archives: vec![], cc_loaded: 0, cc_busy: false, cc_err: String::new(), cc_site: 0, tab_t: (u8::MAX, 0.0), net_tx, net_rx, marks: vec![], mark_from: None, promo: None, resigned: false, check_t: (usize::MAX, 0.0), seen_tabs: 0, replay: true, my_games: load_my_games(),
-            mode: Mode::Free, snapshot: None, puzzles: timed("puzzles", train::load_puzzles), progress: train::Progress::load(), rng: train::Rng::new(), pz_theme: None, lesson: None,
+            cc_games: vec![], cc_archives: vec![], cc_loaded: 0, cc_busy: false, cc_err: String::new(), cc_site: 0, tab_t: (u8::MAX, 0.0), net_tx, net_rx, marks: vec![], mark_from: None, promo: None, resigned: false, check_t: (usize::MAX, 0.0), my_games: load_my_games(),
+            mode: Mode::Free, snapshot: None, puzzles: puzzles.join().unwrap(), progress: train::Progress::load(), rng: train::Rng::new(), pz_theme: None, pz_hub: true, pz_left: HashMap::new(), pz_counts: None, learn_sel: None, preview: None, lesson: None, step: 0, play_stop: usize::MAX,
         };
         app.tab = 5; // opens on Início
         // choices kept in settings.json
         let num = |k: &str| i18n::setting(k).and_then(|v| v.as_u64());
         if let Some(e) = num("elo") { app.elo = (e as u32).clamp(1000, 2600); }
         if let Some(e) = num("hint_elo") { app.hint_elo = (e as u32).clamp(1000, 2600); }
+        let rev = i18n::setting("review_engine").and_then(|v| app.engines.iter().position(|e| Some(e.name.as_str()) == v.as_str())).unwrap_or(0);
+        app.set_reviewer(rev, num("review_depth").map_or(1, |v| (v as usize).min(engine::LEVELS.len() - 1)));
         if let Some(b) = i18n::setting("hints_on").and_then(|v| v.as_bool()) { app.hints_on = b; }
         if let Some(b) = i18n::setting("sound").and_then(|v| v.as_bool()) { sound::set_on(b); }
         // animations follow "Show animations in Windows" unless the user chose in Settings
@@ -365,7 +401,10 @@ impl App {
         if let Some(g) = std::env::var("GAMBITO_GAME").ok().and_then(|g| g.parse::<usize>().ok()).filter(|&g| g < games::GAMES.len()) { app.tab = 6; app.start_game(g); }
         if let Ok(t) = std::env::var("GAMBITO_PANEL") { app.panel_tab = t.parse().unwrap_or(0); }
         if let Some(e) = std::env::var("GAMBITO_HINT_ELO").ok().and_then(|e| e.parse::<u32>().ok()) { app.hint_elo = e.clamp(1000, 2600); app.request_hints(); }
-        if app.tab == 3 { app.next_puzzle(None); }
+        // GAMBITO_VIEW=<n>: the puzzle itself in Exercícios (1), a way in of Analisar (1, 2), a section of Definições, a menu of the board (1, 2)
+        if let Some(v) = std::env::var("GAMBITO_VIEW").ok().and_then(|v| v.parse::<usize>().ok()) {
+            match app.tab { 1 => app.an_view = v as u8, 3 => app.next_puzzle(None), 4 => app.learn_sel = Some(v), 9 => app.settings_at = Some(v), _ => { app.menu = v as u8; app.tab_t.0 = app.tab; } }
+        }
         if update::due() { app.check_update(false); } // in the background, at most once a day
         if let Some(l) = std::env::var("GAMBITO_LESSON").ok().and_then(|l| l.parse().ok()) { app.open_lesson(l); if std::env::var_os("GAMBITO_PRACTICE").is_some() { app.start_practice(l); } }
         // GAMBITO_MOVES="f3 e5 g4 Qh4": plays these moves (both sides) on the board
@@ -408,6 +447,7 @@ impl App {
             Mode::Drill(_) => if self.drill_after_move() { return },
             Mode::Free => {}
         }
+        if self.pos.is_game_over() && self.main.is_some() { return; } // the end of a line being tried
         if self.pos.is_game_over() {
             self.announce_end();
             self.start_review(); // evaluate the finished game automatically
@@ -507,6 +547,8 @@ impl App {
         self.reviewing = false;
         self.result = None;
         self.resigned = false;
+        self.main = None;
+        self.reviewer.clear();
     }
 
     /// I give up the game against the engine.
@@ -628,6 +670,7 @@ impl App {
         let n = self.hist.len();
         let old = self.view.unwrap_or(n);
         let to = to.min(n);
+        if old == to { return; }
         // one step forward/backward: slide the piece (backwards = reversed)
         self.anim = if to == old + 1 {
             let m = &self.mvs[old];
@@ -639,16 +682,126 @@ impl App {
         self.empty_hand();
         self.view = if to >= n { None } else { Some(to) };
         self.sel = None;
+        if self.main.as_ref().is_some_and(|m| to <= m.0) { self.back_to_main(to); }
         self.request_hints(); // suggestions follow the position being shown
     }
 
+    /// In a game under review, a move that isn't the one played opens a line of its own: the game is kept aside, and
+    /// comes back as soon as you step back to where the line began (as on chess.com).
+    fn under_review(&self) -> bool { self.main.is_none() && matches!(self.mode, Mode::Free) && (self.review.is_some() || self.reviewing || self.loaded.is_some()) }
+
+    fn branch(&mut self) {
+        let at = self.view.unwrap_or(self.hist.len());
+        if self.under_review() {
+            let kept = Snapshot { pos: self.pos.clone(), hist: self.hist.clone(), mvs: self.mvs.clone(), quality: self.quality.clone(), view: None, review: self.review.take(), me: self.me, flipped: self.flipped,
+                last: self.last, loaded: self.loaded.clone(), both: self.both, resigned: self.resigned, reviewing: self.reviewing, game_idx: self.game_idx };
+            self.main = Some((at, kept));
+            self.both = true;
+            self.resigned = false;
+            self.result = None;
+            self.reviewing = false;
+        }
+        if at < self.hist.len() { self.truncate_to(at); }
+    }
+
+    /// Leaves the line being tried: the game under review is back, at position `to`.
+    pub(crate) fn back_to_main(&mut self, to: usize) {
+        let Some((_, s)) = self.main.take() else { return };
+        (self.pos, self.hist, self.mvs, self.quality, self.review, self.reviewing) = (s.pos, s.hist, s.mvs, s.quality, s.review, s.reviewing);
+        (self.me, self.last, self.both, self.resigned) = (s.me, s.last, s.both, s.resigned);
+        self.view = (to < self.hist.len()).then_some(to);
+        self.sel = None;
+        self.waiting_hint = false;
+        self.check_review();
+    }
+
+    /// Which engine reviews the games, and how deep.
+    fn set_reviewer(&mut self, engine: usize, level: usize) {
+        self.rev = (engine, level);
+        self.reviewer = engine::Reviewer::new(&self.engine_path(engine), level, self.tx.clone(), self.ctx.clone());
+        self.evals.clear();
+        if std::mem::take(&mut self.reviewing) { self.review_again(); }
+    }
+
+    /// "Stockfish 19, profundidade 16"
+    fn reviewer_name(&self) -> String { tr!("{}, profundidade {}", self.engines[self.rev.0].name, engine::LEVELS[self.rev.1].1) }
+
+    /// The positions of the game on the board, the last one included.
+    fn all_fens(&self) -> Vec<String> { (0..=self.hist.len()).map(|i| fen_of(self.pos_at(i))).collect() }
+
+    /// Where the evaluations of this game are kept (reviews\<hash of the start and the moves>.txt).
+    fn review_file(&self) -> Option<PathBuf> {
+        let mut id = fen_of(self.pos_at(0));
+        for m in &self.mvs { id += &m.to_uci(CastlingMode::Standard).to_string(); }
+        let h = id.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)); // FNV-1a: the same in every version
+        std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Gambito").join("reviews").join(format!("{h:016x}.txt")))
+    }
+
+    /// Reviews the game on the board. One that was reviewed before comes from the disk, at once.
     fn start_review(&mut self) {
-        if self.mvs.is_empty() || self.reviewing || self.review.is_some() { return; }
+        if self.mvs.is_empty() || self.reviewing || self.review.is_some() || self.main.is_some() { return; }
+        if let Some((by, evals)) = self.review_file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| parse_evals(&t)).filter(|x| x.1.len() == self.hist.len() + 1) {
+            self.finish_review(&evals, by);
+            return;
+        }
+        self.review_again();
+    }
+
+    /// This position has its final evaluation.
+    fn deep(&self, fen: &str) -> bool { self.evals.get(fen).is_some_and(|e| e.1) }
+
+    /// Reviews the game with the engine and depth chosen, whatever is on the disk.
+    fn review_again(&mut self) {
+        self.review = None;
         self.reviewing = true;
-        self.review_prog = (0, self.hist.len() + 1);
-        let mut fens: Vec<String> = self.hist.iter().map(|h| fen_of(&h.0)).collect();
-        fens.push(fen_of(&self.pos));
-        self.reviewer.send(Job::Review { fens });
+        let todo: Vec<String> = self.all_fens().into_iter().filter(|f| !self.deep(f)).collect();
+        self.reviewer.add(todo, false);
+        self.check_review();
+    }
+
+    /// Called as evaluations arrive. Once every position has one there is a review on screen, which gets more exact
+    /// until all of them are final; only then is it kept.
+    fn check_review(&mut self) {
+        if !self.reviewing { return; }
+        let fens = self.all_fens();
+        let evals: Vec<Option<Ev>> = fens.iter().filter_map(|f| self.evals.get(f).map(|e| e.0.clone())).collect();
+        let all = evals.len() == fens.len();
+        let done = if all { fens.iter().filter(|f| self.deep(f)).count() } else { evals.len() };
+        self.review_prog = (done, fens.len());
+        if !all { return; }
+        let by = self.reviewer_name();
+        if done < fens.len() {
+            self.finish_review(&evals, by);
+            self.reviewing = true;
+            return;
+        }
+        if let Some(p) = self.review_file() {
+            if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
+            let _ = std::fs::write(p, evals_text(&by, &evals));
+        }
+        self.finish_review(&evals, by);
+        if let Some(r) = &self.review {
+            let acc = r.acc;
+            self.notify(0, tr!("Análise pronta: precisão {}% das brancas e {}% das pretas.", format!("{:.1}", acc[0]), format!("{:.1}", acc[1])));
+        }
+    }
+
+    fn finish_review(&mut self, evals: &[Option<Ev>], by: String) {
+        let r = self.build_review(evals);
+        for (i, row) in r.rows.iter().enumerate() { self.quality[i] = Some((row.class, row.best_san.clone())); }
+        self.review = Some(r);
+        self.review_by = by;
+        self.reviewing = false;
+        if self.loaded.is_some() { self.msg.clear(); }
+    }
+
+    /// Rates move `k` once the positions before and after it are evaluated.
+    fn rate(&mut self, k: usize) {
+        let (a, b) = (self.evals.get(&fen_of(self.pos_at(k))), self.evals.get(&fen_of(self.pos_at(k + 1))));
+        let (Some((a, _)), Some((b, _))) = (a, b) else { return };
+        let (class, _, best) = self.classify(self.pos_at(k), &self.mvs[k], a.as_ref(), b.as_ref());
+        let best_san = if class >= Class::Inaccuracy { best.map(|b| SanPlus::from_move(self.pos_at(k).clone(), b).to_string()) } else { None };
+        self.quality[k] = Some((class, best_san));
     }
 
     /// Rates one move from the engine's eval before (e0) and after (e1) it. Evals are for the side to move.
@@ -661,9 +814,11 @@ impl App {
         let drop = (w0 - w1).max(0.0);
         let best = e0.and_then(|e| UciMove::from_ascii(e.1.as_bytes()).ok()?.to_move(prev).ok());
         let is_best = best.as_ref() == Some(mv);
-        let only_move = e0.and_then(|e| e.2).map_or(false, |s| w0 - win_pct(s as f64) >= 15.0);
+        let second = e0.and_then(|e| e.2).map(|s| win_pct(s as f64)); // without this move, how good was the position?
+        let only_move = second.is_some_and(|s| w0 - s >= 15.0);
         let class = if after.is_checkmate() { Class::Best } else if drop < 15.0 && self.book.name(&book::key(&after)).is_some() { Class::Book }
-            else if (is_best || drop < 3.0) && w1 >= 45.0 && w0 < 85.0 && is_sacrifice(prev, mv) { Class::Brilliant }
+            // as chess.com describes it: a good sacrifice, not in a lost position, and not one that was winning anyway
+            else if (is_best || drop < 2.0) && w1 >= 45.0 && (if is_best { second.unwrap_or(w0) } else { w0 }) < 88.0 && is_sacrifice(prev, mv) { Class::Brilliant }
             else if is_best && only_move && w1 >= 30.0 { Class::Great }
             else if is_best { Class::Best }
             else if drop < 3.0 { Class::Excellent } else if drop < 8.0 { Class::Good }
@@ -704,7 +859,8 @@ impl App {
     fn rate_last_move(&mut self) {
         let n = self.mvs.len();
         if n == 0 || matches!(self.mode, Mode::Puzzle(_)) { return; } // puzzles mark right/wrong themselves
-        self.reviewer.send(Job::Review { fens: vec![fen_of(self.pos_at(n - 1)), fen_of(&self.pos)] });
+        let todo: Vec<String> = [fen_of(self.pos_at(n - 1)), fen_of(&self.pos)].into_iter().filter(|f| !self.deep(f)).collect();
+        if todo.is_empty() { self.rate(n - 1); } else { self.reviewer.add(todo, true); }
     }
 
     fn opening(&self, idx: usize) -> Option<&(String, String)> {
@@ -738,7 +894,10 @@ impl App {
         }
         match cands.first().cloned() {
             Some(m) => {
-                if let Some(i) = self.view { self.truncate_to(i); }
+                // the move of the game under review: just step to it
+                let at = self.view.unwrap_or(self.hist.len());
+                if self.under_review() && self.mvs.get(at) == Some(&m) { let e = self.enter.take(); self.goto(at + 1); if let (Some(a), Some((start, lift))) = (&mut self.anim, e) { (a.start, a.lift, a.dur) = (Some(start), lift, motion::DROP * motion::slow()); } return true; }
+                self.branch();
                 self.play(m);
                 true
             }
@@ -753,7 +912,7 @@ impl App {
         self.enter = Some((self.cell_of(to), 0.8)); // it is already there: it only settles
         let base = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
         if let Some(m) = base.legal_moves().into_iter().find(|m| m.from() == Some(from) && m.to() == to && m.promotion() == Some(role)) {
-            if let Some(i) = self.view { self.truncate_to(i); }
+            self.branch();
             self.play(m);
         }
     }
@@ -809,6 +968,7 @@ impl App {
 
     /// Takes back my last move (and the engine's reply, if it already answered), so I can play something else.
     fn undo(&mut self) {
+        if self.main.is_some() { let at = self.view.unwrap_or(self.hist.len()); return self.goto(at.saturating_sub(1)); }
         self.empty_hand();
         self.marks.clear();
         for _ in 0..2 {
@@ -877,6 +1037,7 @@ impl App {
                 chesscom::Msg::Err(e) => self.cc_err = e,
             }
         }
+        let mut fresh = false;
         while let Ok(r) = self.rx.try_recv() {
             match r {
                 Reply::Play { fen, uci } if !self.both && !self.resigned && fen == fen_of(&self.pos) => {
@@ -925,7 +1086,7 @@ impl App {
                     if first { self.hints_t0 = self.time; }
                 }
                 Reply::Dead(name) => {
-                    if self.opp == 0 && self.ana == 0 {
+                    if self.opp == 0 && self.ana == 0 && self.rev.0 == 0 {
                         self.msg = tr!("O motor \"{}\" não arranca.", name);
                     } else {
                         // a user-added engine failed: fall back to the built-in one
@@ -934,36 +1095,24 @@ impl App {
                         self.ana = 0;
                         self.player = self.spawn(0);
                         self.analyst = self.spawn_heavy(0);
-                        self.reviewer = self.spawn_heavy(0);
                         self.reviewing = false;
+                        self.set_reviewer(0, self.rev.1);
                         self.after_move();
                     }
                 }
-                Reply::ReviewProgress(done, total) => if self.reviewing && total == self.review_prog.1 { self.review_prog.0 = done; },
-                Reply::Review { fens, evals } => {
-                    // a) rating of a single move, for the board icon
-                    if fens.len() == 2 {
-                        let k = (0..self.mvs.len()).rev().find(|&k| fen_of(self.pos_at(k)) == fens[0] && fen_of(self.pos_at(k + 1)) == fens[1]);
-                        if let Some(k) = k {
-                            let (class, _, best) = self.classify(self.pos_at(k), &self.mvs[k], evals[0].as_ref(), evals[1].as_ref());
-                            let best_san = if class >= Class::Inaccuracy { best.map(|b| SanPlus::from_move(self.pos_at(k).clone(), b).to_string()) } else { None };
-                            self.quality[k] = Some((class, best_san));
-                        }
+                Reply::Eval { fen, ev, last } => {
+                    if !last && self.deep(&fen) { continue; }
+                    self.evals.insert(fen.clone(), (ev, last));
+                    if let Some(k) = (0..=self.hist.len()).rev().find(|&k| fen_of(self.pos_at(k)) == fen) {
+                        if k > 0 { self.rate(k - 1); }
+                        if k < self.mvs.len() { self.rate(k); }
                     }
-                    // b) whole-game review
-                    if self.reviewing && evals.len() == self.hist.len() + 1 && fens.last() == Some(&fen_of(&self.pos)) {
-                        let r = self.build_review(&evals);
-                        for (i, row) in r.rows.iter().enumerate() { self.quality[i] = Some((row.class, row.best_san.clone())); }
-                        let acc = r.acc;
-                        self.review = Some(r);
-                        self.reviewing = false;
-                        if self.loaded.is_some() { self.msg.clear(); } // the "Avaliação concluída" chip says it
-                        self.notify(0, tr!("Análise pronta: precisão {}% das brancas e {}% das pretas.", format!("{:.1}", acc[0]), format!("{:.1}", acc[1])));
-                    }
+                    fresh = true;
                 }
                 _ => {}
             }
         }
+        if fresh { self.check_review(); }
     }
 
     // ---------- screenshot import ----------
@@ -1100,7 +1249,8 @@ impl App {
 
         // moves are allowed on any shown position (playing from an earlier one drops the later moves)
         let editing = self.import.is_some() && self.brush.is_some();
-        let movable = !editing && !shown.is_game_over() && !self.resigned && (self.both || shown.turn() == self.me) && !(self.thinking && live) && self.can_move(live);
+        let trying = self.under_review(); // any move may be tried in a game under review
+        let movable = !editing && !shown.is_game_over() && (trying || !self.resigned && (self.both || shown.turn() == self.me)) && !(self.thinking && live) && self.can_move(live);
         // the promotion column: Q, N, R, B from the promotion square toward the middle of the board
         let promo_col: Vec<(Square, Role)> = self.promo.map(|(_, to)| {
             let down = if to.rank() == shakmaty::Rank::Eighth { -1 } else { 1 };
@@ -1316,7 +1466,8 @@ impl eframe::App for App {
             if self.time - self.play_t > 0.9 {
                 self.play_t = self.time;
                 let cur = self.view.unwrap_or(self.hist.len());
-                if cur >= self.hist.len() { self.playing = false; } else { self.goto(cur + 1); if self.view.is_none() { self.playing = false; } }
+                if cur < self.hist.len() { self.goto(cur + 1); }
+                if cur + 1 >= self.hist.len().min(self.play_stop) { self.playing = false; self.play_stop = usize::MAX; }
             }
         }
         self.poll_engines();
@@ -1360,12 +1511,12 @@ impl eframe::App for App {
 
     /// Dev: GAMBITO_MOUSE="3.0:d:e2 3.3:m:e4 3.6:u:e4" moves the mouse over the board by itself: at that second, d / u =
     /// left button down / up, r / t = right button down / up, m = move there,
-    /// n = the right arrow key (the square doesn't matter).
+    /// n / b = the right / left arrow key (the square doesn't matter). Anywhere else in the window: "3.0:d:950,600".
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        static STEPS: std::sync::OnceLock<Vec<(f64, char, Square)>> = std::sync::OnceLock::new();
+        static STEPS: std::sync::OnceLock<Vec<(f64, char, Result<Square, Pos2>)>> = std::sync::OnceLock::new();
         let steps = STEPS.get_or_init(|| std::env::var("GAMBITO_MOUSE").unwrap_or_default().split_whitespace().filter_map(|t| {
             let mut it = t.split(':');
-            Some((it.next()?.parse().ok()?, it.next()?.chars().next()?, it.next()?.parse().ok()?))
+            Some((it.next()?.parse().ok()?, it.next()?.chars().next()?, { let at = it.next()?; match at.split_once(',') { Some((x, y)) => Err(Pos2::new(x.parse().ok()?, y.parse().ok()?)), None => Ok(at.parse().ok()?) } }))
         }).collect());
         // a window opened to be photographed ignores the real mouse, so nobody's hand changes the picture
         if dev_window() { raw.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerGone | egui::Event::PointerButton { .. } | egui::Event::MouseWheel { .. })); }
@@ -1373,8 +1524,8 @@ impl eframe::App for App {
         ctx.request_repaint();
         if self.time < at { return; }
         self.dev_mouse += 1;
-        let pos = self.board_rect.min + (self.cell_of(sq) + Vec2::splat(0.5)) * self.board_rect.width() / 8.0;
-        if kind == 'n' { for pressed in [true, false] { raw.events.push(egui::Event::Key { key: egui::Key::ArrowRight, physical_key: None, pressed, repeat: false, modifiers: Default::default() }); } return; }
+        let pos = sq.map_or_else(|p| p, |sq| self.board_rect.min + (self.cell_of(sq) + Vec2::splat(0.5)) * self.board_rect.width() / 8.0);
+        if matches!(kind, 'n' | 'b') { for pressed in [true, false] { raw.events.push(egui::Event::Key { key: if kind == 'n' { egui::Key::ArrowRight } else { egui::Key::ArrowLeft }, physical_key: None, pressed, repeat: false, modifiers: Default::default() }); } return; }
         raw.events.push(egui::Event::PointerMoved(pos));
         if kind != 'm' {
             let button = if matches!(kind, 'd' | 'u') { egui::PointerButton::Primary } else { egui::PointerButton::Secondary };
@@ -1392,6 +1543,8 @@ impl eframe::App for App {
             thread_local! { static WHY: std::cell::RefCell<std::collections::BTreeMap<String, u32>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) }; }
             WHY.with(|w| for c in ui.ctx().repaint_causes() { *w.borrow_mut().entry(format!("{}:{} {}", c.file.rsplit(['\\', '/']).next().unwrap_or(""), c.line, c.reason)).or_default() += 1; });
             let (start, n, ms) = ST.get();
+            static FIRST: std::sync::Once = std::sync::Once::new();
+            FIRST.call_once(|| eprintln!("startup first frame: {:.0} ms after main", START.get().map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0)));
             let ms = ms + t0.elapsed().as_secs_f64() * 1000.0;
             if self.time - start >= 1.0 {
                 eprintln!("perf t={:.0} frames={} avg_ui={:.2}ms tab={} anim={} engines_busy={}", self.time, n + 1, (ms) / (n + 1) as f64, self.tab, self.anim.is_some(), self.thinking || self.waiting_hint);
@@ -1403,24 +1556,32 @@ impl eframe::App for App {
     }
 }
 
-// ---------- look: black, gold and cream (see the design canvas) ----------
-const BG: Color32 = Color32::from_rgb(10, 10, 11);
-const RAIL: Color32 = Color32::from_rgb(13, 13, 15);
-const PANEL: Color32 = Color32::from_rgb(17, 17, 19);
-const CARD: Color32 = Color32::from_rgb(22, 22, 25);
-const CARD2: Color32 = Color32::from_rgb(28, 28, 32);
-const ROW_ALT: Color32 = Color32::from_rgb(24, 24, 27);
-const LINE: Color32 = Color32::from_rgb(40, 40, 46);
-const CREAM: Color32 = Color32::from_rgb(251, 243, 225);
-const MUTED: Color32 = Color32::from_rgb(168, 162, 146);
-const GOLD: Color32 = Color32::from_rgb(242, 193, 74);
-const GOLD_HI: Color32 = Color32::from_rgb(255, 214, 92);
-const GOLD_LO: Color32 = Color32::from_rgb(217, 149, 26);
-const GOLD_BG: Color32 = Color32::from_rgb(40, 31, 9);
-const GREEN: Color32 = Color32::from_rgb(76, 190, 88);
-const POS: Color32 = Color32::from_rgb(127, 224, 138);
-const TXT2: Color32 = MUTED;
-const AMBER: Color32 = Color32::from_rgb(230, 190, 90);
+// ---------- look: warm greys, gold and white (design-html/css/app.css) ----------
+const BG: Color32 = Color32::from_rgb(38, 36, 33);
+const RAIL: Color32 = Color32::from_rgb(28, 27, 25);
+const PANEL: Color32 = Color32::from_rgb(30, 28, 26);
+const HEAD: Color32 = Color32::from_rgb(25, 24, 22);     // top and bottom of the panel
+const CARD: Color32 = Color32::from_rgb(43, 41, 38);
+const CARD2: Color32 = Color32::from_rgb(43, 41, 38);
+const FACE: Color32 = Color32::from_rgb(58, 56, 53);     // a button
+const FACE_HI: Color32 = Color32::from_rgb(69, 66, 62);  // ... under the mouse
+const ROW_ALT: Color32 = Color32::from_rgb(25, 24, 22);
+const LINE: Color32 = Color32::from_rgb(51, 49, 45);
+const LINE2: Color32 = Color32::from_rgb(69, 66, 62);
+const CREAM: Color32 = Color32::WHITE;
+const TEXT2: Color32 = Color32::from_rgb(220, 217, 212);
+const MUTED: Color32 = Color32::from_rgb(156, 152, 147);
+const GOLD: Color32 = Color32::from_rgb(240, 182, 62);
+const GOLD_HI: Color32 = Color32::from_rgb(255, 201, 85);
+const GOLD_LO: Color32 = Color32::from_rgb(200, 146, 31);
+const GOLD_BG: Color32 = Color32::from_rgb(59, 50, 31);
+const GOLD_LINE: Color32 = Color32::from_rgb(146, 113, 46);
+const INK: Color32 = Color32::from_rgb(28, 20, 4);       // text on gold
+const POS: Color32 = Color32::from_rgb(129, 182, 76);
+const NEG: Color32 = Color32::from_rgb(229, 101, 79);
+const AMBER: Color32 = Color32::from_rgb(240, 200, 60);
+const IVORY: Color32 = Color32::from_rgb(241, 236, 224); // white's side of the evaluation
+const UV: Rect = Rect { min: Pos2::ZERO, max: Pos2 { x: 1.0, y: 1.0 } };
 
 /// Dev: with GAMBITO_PERF=1, prints how long `f` took (startup work).
 fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
@@ -1430,14 +1591,18 @@ fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
     v
 }
 
-fn f_semi(size: f32) -> egui::FontId { egui::FontId::new(size, egui::FontFamily::Name("Outfit-SemiBold".into())) }
-fn f_med(size: f32) -> egui::FontId { egui::FontId::new(size, egui::FontFamily::Name("Outfit-Medium".into())) }
+fn f_semi(size: f32) -> egui::FontId { egui::FontId::new(size, egui::FontFamily::Name("bold".into())) }
+fn f_med(size: f32) -> egui::FontId { egui::FontId::new(size, egui::FontFamily::Name("semibold".into())) }
+/// The letters of the name (Outfit): for "Gambito" and the titles of the big cards.
+fn f_brand(size: f32) -> egui::FontId { egui::FontId::new(size, egui::FontFamily::Name("brand".into())) }
+fn f_text(size: f32) -> egui::FontId { egui::FontId::proportional(size) }
+fn text(t: impl Into<String>, size: f32, col: Color32) -> egui::RichText { egui::RichText::new(t).size(size).color(col) }
 fn semi(t: impl Into<String>, size: f32) -> egui::RichText { egui::RichText::new(t).font(f_semi(size)) }
 fn med(t: impl Into<String>, size: f32) -> egui::RichText { egui::RichText::new(t).font(f_med(size)) }
 
-/// Rounded card that fills the width of its parent.
+/// Card that fills the width of its parent.
 fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, LINE)).corner_radius(16.0).inner_margin(14.0).show(ui, |ui| {
+    egui::Frame::new().fill(CARD).corner_radius(5.0).inner_margin(12.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         add(ui);
     });
@@ -1446,15 +1611,15 @@ fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 
 /// Evaluation pill: cream when white is better, dark when black is.
 fn eval_pill(ui: &mut egui::Ui, text: &str, white_better: bool, size: f32) {
-    let (bg, fg) = if white_better { (Color32::from_rgb(245, 240, 230), Color32::from_rgb(20, 20, 20)) } else { (Color32::from_rgb(52, 52, 58), CREAM) };
+    let (bg, fg) = if white_better { (IVORY, Color32::from_rgb(26, 23, 18)) } else { (LINE2, CREAM) };
     egui::Frame::new().fill(bg).corner_radius(size * 0.45).inner_margin(egui::Margin::symmetric((size * 0.62) as i8, (size * 0.14) as i8)).show(ui, |ui| {
         ui.label(semi(text, size).color(fg));
     });
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Ico { Home, Bars, Book, Puzzle, Cap, Gear, ChevL, ChevR, ChevD, SkipPrev, SkipNext, Play, Pause, Flip, Restart, Sliders, Pencil, Image, Copy, Star, CheckCircle, Target, Search, Download, Kebab,
-    ArrowR, Trophy, Flame, Crown, Fork, Link, Skewer, Bolt, Plus2, Shield, Swap, Magnet, Cross, Layers, Flag, King, Knight, Trend, PlayCircle, Users, Turn }
+enum Ico { Bars, Book, ChevL, ChevR, ChevD, SkipPrev, SkipNext, Play, Pause, Flip, Restart, Sliders, Pencil, Image, Copy, CheckCircle, Target,
+    Download, Dots, Folder, List, Bulb, Undo, Trophy, Crown, Bolt, Cross, Flag, King, Knight, Users, Turn }
 
 /// Small vector icons, drawn with strokes so they take any colour and size.
 fn ico(p: &egui::Painter, k: Ico, c: Pos2, s: f32, col: Color32) {
@@ -1466,15 +1631,8 @@ fn ico(p: &egui::Painter, k: Ico, c: Pos2, s: f32, col: Color32) {
     let fill = |pts: &[(f32, f32)]| { p.add(egui::Shape::convex_polygon(pts.iter().map(|&(x, y)| pt(x, y)).collect(), col, Stroke::NONE)); };
     let rect_s = |a: (f32, f32), b: (f32, f32), r: f32| { p.rect_stroke(Rect::from_two_pos(pt(a.0, a.1), pt(b.0, b.1)), r * u, sw, egui::StrokeKind::Middle); };
     match k {
-        Ico::Home => { line(&[(4.0, 11.0), (12.0, 4.0), (20.0, 11.0)]); line(&[(6.0, 10.0), (6.0, 19.0), (18.0, 19.0), (18.0, 10.0)]); line(&[(10.0, 19.0), (10.0, 14.0), (14.0, 14.0), (14.0, 19.0)]); }
         Ico::Bars => { for (x, y, h) in [(4.0, 13.0, 7.0), (10.0, 8.0, 12.0), (16.0, 4.0, 16.0)] { p.rect_filled(Rect::from_two_pos(pt(x, y), pt(x + 4.0, y + h)), 1.0 * u, col); } }
         Ico::Book => { line(&[(3.0, 5.5), (12.0, 6.5), (12.0, 19.5), (3.0, 18.5), (3.0, 5.5)]); line(&[(21.0, 5.5), (12.0, 6.5), (12.0, 19.5), (21.0, 18.5), (21.0, 5.5)]); }
-        Ico::Puzzle => { rect_s((4.0, 8.0), (17.0, 20.0), 2.0); p.circle_filled(pt(10.5, 6.0), 2.8 * u, col); p.circle_filled(pt(19.0, 14.0), 2.8 * u, col); }
-        Ico::Cap => { closed(&[(2.0, 9.0), (12.0, 4.0), (22.0, 9.0), (12.0, 14.0)]); line(&[(6.0, 11.5), (6.0, 16.0), (12.0, 19.0), (18.0, 16.0), (18.0, 11.5)]); }
-        Ico::Gear => {
-            p.circle_stroke(pt(12.0, 12.0), 3.2 * u, sw);
-            for i in 0..8 { let a = i as f32 * std::f32::consts::FRAC_PI_4; line(&[(12.0 + a.cos() * 6.2, 12.0 + a.sin() * 6.2), (12.0 + a.cos() * 9.2, 12.0 + a.sin() * 9.2)]); }
-        }
         Ico::ChevL => line(&[(15.0, 5.0), (8.0, 12.0), (15.0, 19.0)]),
         Ico::ChevR => line(&[(9.0, 5.0), (16.0, 12.0), (9.0, 19.0)]),
         Ico::ChevD => line(&[(6.0, 9.0), (12.0, 15.0), (18.0, 9.0)]),
@@ -1493,40 +1651,30 @@ fn ico(p: &egui::Painter, k: Ico, c: Pos2, s: f32, col: Color32) {
         Ico::Pencil => { closed(&[(4.0, 20.0), (8.0, 20.0), (19.0, 9.0), (15.0, 5.0), (4.0, 16.0)]); line(&[(13.0, 7.0), (17.0, 11.0)]); }
         Ico::Image => { rect_s((3.5, 4.5), (20.5, 19.5), 2.5); p.circle_stroke(pt(9.0, 10.0), 1.8 * u, sw); line(&[(20.0, 16.0), (15.0, 11.5), (7.0, 19.5)]); }
         Ico::Copy => { rect_s((8.0, 8.0), (20.0, 20.0), 2.0); line(&[(16.0, 8.0), (16.0, 6.0), (14.0, 4.0), (6.0, 4.0), (4.0, 6.0), (4.0, 14.0), (6.0, 16.0), (8.0, 16.0)]); }
-        Ico::Star => {
-            let ring: Vec<(f32, f32)> = (0..10).map(|i| { let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0; let r = if i % 2 == 0 { 10.0 } else { 4.4 }; (12.0 + a.cos() * r, 12.5 + a.sin() * r) }).collect();
-            for i in 0..10 { fill(&[(12.0, 12.5), ring[i], ring[(i + 1) % 10]]); }
-        }
         Ico::CheckCircle => { p.circle_stroke(pt(12.0, 12.0), 9.0 * u, sw); line(&[(8.0, 12.5), (11.0, 15.5), (16.0, 9.5)]); }
         Ico::Target => { p.circle_stroke(pt(12.0, 12.0), 7.0 * u, sw); p.circle_stroke(pt(12.0, 12.0), 2.5 * u, sw); for (a, b) in [((12.0, 2.0), (12.0, 5.0)), ((12.0, 19.0), (12.0, 22.0)), ((2.0, 12.0), (5.0, 12.0)), ((19.0, 12.0), (22.0, 12.0))] { line(&[a, b]); } }
-        Ico::Search => { p.circle_stroke(pt(11.0, 11.0), 6.5 * u, sw); line(&[(16.0, 16.0), (20.5, 20.5)]); }
         Ico::Download => { line(&[(12.0, 4.0), (12.0, 14.0)]); line(&[(8.0, 10.5), (12.0, 14.5), (16.0, 10.5)]); line(&[(5.0, 19.0), (19.0, 19.0)]); }
-        Ico::Kebab => { for y in [5.0, 12.0, 19.0] { p.circle_filled(pt(12.0, y), 1.8 * u, col); } }
-        Ico::ArrowR => { line(&[(5.0, 12.0), (19.0, 12.0)]); line(&[(13.0, 6.0), (19.0, 12.0), (13.0, 18.0)]); }
+        Ico::Dots => { for x in [5.0, 12.0, 19.0] { p.circle_filled(pt(x, 12.0), 1.8 * u, col); } }
+        Ico::Folder => closed(&[(3.0, 6.0), (9.0, 6.0), (11.0, 8.5), (21.0, 8.5), (21.0, 19.0), (3.0, 19.0)]),
+        Ico::List => { for y in [6.0, 12.0, 18.0] { p.circle_filled(pt(4.5, y), 1.4 * u, col); line(&[(9.0, y), (20.0, y)]); } }
+        Ico::Bulb => {
+            let pts: Vec<(f32, f32)> = (0..=14).map(|i| { let a = 2.2 + i as f32 * (std::f32::consts::TAU - 1.26) / 14.0; (12.0 + a.cos() * 6.5, 9.5 + a.sin() * 6.5) }).collect();
+            line(&pts);
+            closed(&[(8.2, 14.8), (15.8, 14.8), (15.0, 18.0), (9.0, 18.0)]);
+            line(&[(10.5, 21.0), (13.5, 21.0)]);
+        }
+        Ico::Undo => { line(&[(9.0, 5.0), (4.5, 9.5), (9.0, 14.0)]); line(&[(4.5, 9.5), (15.0, 9.5), (18.5, 11.5), (19.5, 14.5), (18.5, 17.5), (15.0, 19.5), (11.0, 19.5)]); }
         Ico::Trophy => {
             closed(&[(8.0, 4.0), (16.0, 4.0), (16.0, 9.0), (14.5, 12.0), (12.0, 13.0), (9.5, 12.0), (8.0, 9.0)]);
             line(&[(8.0, 6.0), (5.0, 6.0), (5.0, 8.0), (8.0, 10.5)]); line(&[(16.0, 6.0), (19.0, 6.0), (19.0, 8.0), (16.0, 10.5)]);
             line(&[(12.0, 13.0), (12.0, 17.0)]); line(&[(8.0, 20.0), (16.0, 20.0)]);
         }
-        Ico::Flame => closed(&[(12.0, 3.0), (15.0, 7.0), (17.0, 11.0), (17.0, 14.5), (15.5, 18.0), (12.0, 20.0), (8.5, 18.0), (7.0, 14.5), (8.0, 10.5), (9.5, 8.0), (10.5, 11.0)]),
         Ico::Crown => closed(&[(3.0, 8.0), (7.5, 12.0), (12.0, 5.0), (16.5, 12.0), (21.0, 8.0), (19.0, 19.0), (5.0, 19.0)]),
-        Ico::Fork => { line(&[(7.0, 3.0), (7.0, 9.0), (9.0, 12.5), (12.0, 14.0), (15.0, 12.5), (17.0, 9.0), (17.0, 3.0)]); line(&[(12.0, 3.0), (12.0, 21.0)]); }
-        Ico::Link => { p.circle_stroke(pt(9.0, 14.0), 4.5 * u, sw); p.circle_stroke(pt(15.0, 10.0), 4.5 * u, sw); }
-        Ico::Skewer => { line(&[(4.0, 20.0), (20.0, 4.0)]); line(&[(14.0, 4.0), (20.0, 4.0), (20.0, 10.0)]); }
         Ico::Bolt => closed(&[(13.0, 2.0), (5.0, 14.0), (11.0, 14.0), (10.0, 22.0), (18.0, 10.0), (12.0, 10.0)]),
-        Ico::Plus2 => { line(&[(3.0, 12.0), (10.0, 12.0)]); line(&[(6.5, 8.5), (6.5, 15.5)]); line(&[(14.0, 12.0), (21.0, 12.0)]); line(&[(17.5, 8.5), (17.5, 15.5)]); }
-        Ico::Shield => closed(&[(12.0, 3.0), (20.0, 6.0), (20.0, 12.0), (18.0, 17.0), (12.0, 21.0), (6.0, 17.0), (4.0, 12.0), (4.0, 6.0)]),
-        Ico::Swap => { line(&[(4.0, 8.0), (19.0, 8.0)]); line(&[(16.0, 5.0), (19.0, 8.0), (16.0, 11.0)]); line(&[(20.0, 16.0), (5.0, 16.0)]); line(&[(8.0, 13.0), (5.0, 16.0), (8.0, 19.0)]); }
-        Ico::Magnet => {
-            line(&[(6.0, 4.0), (6.0, 12.0), (7.0, 15.5), (9.0, 17.5), (12.0, 18.2), (15.0, 17.5), (17.0, 15.5), (18.0, 12.0), (18.0, 4.0), (14.0, 4.0), (14.0, 12.0), (12.0, 14.0), (10.0, 12.0), (10.0, 4.0), (6.0, 4.0)]);
-        }
         Ico::Cross => { line(&[(5.0, 5.0), (19.0, 19.0)]); line(&[(19.0, 5.0), (5.0, 19.0)]); }
-        Ico::Layers => { closed(&[(12.0, 3.0), (21.0, 8.0), (12.0, 13.0), (3.0, 8.0)]); line(&[(3.0, 13.0), (12.0, 18.0), (21.0, 13.0)]); }
         Ico::Flag => { line(&[(5.0, 21.0), (5.0, 4.0)]); closed(&[(5.0, 4.0), (16.0, 4.0), (14.0, 8.0), (16.0, 12.0), (5.0, 12.0)]); }
         Ico::King => { line(&[(12.0, 3.0), (12.0, 8.0)]); line(&[(10.0, 5.0), (14.0, 5.0)]); closed(&[(6.0, 20.0), (18.0, 20.0), (17.0, 15.0), (15.0, 11.0), (12.0, 10.0), (9.0, 11.0), (7.0, 15.0)]); }
         Ico::Knight => closed(&[(7.0, 20.0), (18.0, 20.0), (17.5, 14.0), (16.0, 9.0), (12.5, 5.5), (10.0, 4.5), (10.5, 7.5), (6.0, 11.5), (7.0, 13.5), (10.5, 12.5), (8.0, 16.5)]),
-        Ico::Trend => { line(&[(3.0, 17.0), (8.0, 12.0), (12.0, 15.0), (20.0, 7.0)]); line(&[(15.0, 7.0), (20.0, 7.0), (20.0, 12.0)]); }
-        Ico::PlayCircle => { p.circle_stroke(pt(12.0, 12.0), 9.0 * u, sw); fill(&[(10.0, 8.5), (10.0, 15.5), (15.5, 12.0)]); }
         Ico::Users => {
             p.circle_stroke(pt(8.0, 8.0), 3.0 * u, sw); p.circle_stroke(pt(16.0, 8.0), 3.0 * u, sw);
             line(&[(3.0, 20.0), (3.5, 17.0), (5.5, 15.0), (8.0, 14.5), (10.5, 15.0), (12.5, 17.0), (13.0, 20.0)]);
@@ -1543,44 +1691,50 @@ fn ico(p: &egui::Painter, k: Ico, c: Pos2, s: f32, col: Color32) {
     }
 }
 
-/// Gold button (primary): a raised face with a light top, like the design.
-fn gold_btn(ui: &mut egui::Ui, label: &str, icon: Option<Ico>, size: Vec2) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let rect = rect.scale_from_center(motion::press(ui.ctx(), &resp)); // pressed: 3% smaller
+/// A raised face with a short lip, like chess.com's buttons: pressing moves it down over the lip. Returns where it is.
+fn raised(ui: &egui::Ui, resp: &egui::Response, rect: Rect, gold: bool, radius: f32) -> Rect {
+    let (face, lip, light, h) = if gold { (if resp.hovered() { GOLD_HI } else { GOLD }, Color32::from_rgb(138, 97, 20), Color32::from_rgba_unmultiplied(255, 236, 170, 140), 3.0) }
+        else { (if resp.hovered() { FACE_HI } else { FACE }, Color32::from_black_alpha(80), Color32::from_white_alpha(20), 2.0) };
+    let k = if !motion::on() { 0.0 } else { ui.ctx().animate_bool_with_time(resp.id.with("down"), resp.is_pointer_button_down_on(), 0.07) };
     let p = ui.painter();
-    let down = resp.is_pointer_button_down_on();
-    let base = if resp.hovered() { Color32::from_rgb(247, 200, 82) } else { Color32::from_rgb(240, 178, 42) };
-    p.rect_filled(rect.expand(2.0), 16.0, Color32::from_rgba_unmultiplied(232, 176, 48, if resp.hovered() { 46 } else { 26 }));
-    p.rect_filled(rect, 14.0, base);
-    let top = Rect::from_min_size(rect.min + Vec2::new(1.0, 1.0), Vec2::new(rect.width() - 2.0, rect.height() * 0.5));
-    p.rect_filled(top, egui::CornerRadius { nw: 13, ne: 13, sw: 0, se: 0 }, Color32::from_rgba_unmultiplied(255, 232, 150, 70));
-    p.rect_stroke(rect, 14.0, Stroke::new(1.0, GOLD_HI), egui::StrokeKind::Inside);
-    let ink = Color32::from_rgb(28, 20, 4);
-    let tw = p.layout_no_wrap(label.to_string(), f_semi(size.y * 0.36), ink).size().x;
-    let total = tw + icon.map_or(0.0, |_| size.y * 0.5 + 10.0);
-    let mut x = rect.center().x - total / 2.0;
-    let cy = rect.center().y + if down { 1.0 } else { 0.0 };
-    if let Some(i) = icon { ico(p, i, Pos2::new(x + size.y * 0.25, cy), size.y * 0.46, ink); x += size.y * 0.5 + 10.0; }
-    p.text(Pos2::new(x, cy), egui::Align2::LEFT_CENTER, label, f_semi(size.y * 0.36), ink);
-    resp.clicked()
+    p.rect_filled(rect.translate(Vec2::new(0.0, h)), radius, lip);
+    let r = rect.translate(Vec2::new(0.0, k * h));
+    p.rect_filled(r, radius, face);
+    p.line_segment([r.left_top() + Vec2::new(radius * 0.8, 0.8), r.right_top() + Vec2::new(-radius * 0.8, 0.8)], Stroke::new(1.0, light));
+    r
 }
 
-/// Dark button; `outline` turns it into the gold-outlined variant.
+/// An icon and a text, centred in `r`.
+fn centred(p: &egui::Painter, r: Rect, label: &str, icon: Option<Ico>, font: egui::FontId, col: Color32) {
+    let s = font.size;
+    let g = p.layout_no_wrap(label.to_string(), font, col);
+    let iw = if icon.is_some() { s * 1.25 + if label.is_empty() { 0.0 } else { 8.0 } } else { 0.0 };
+    let x = r.center().x - (g.size().x + iw) / 2.0;
+    if let Some(i) = icon { ico(p, i, Pos2::new(x + s * 0.62, r.center().y), s * 1.25, col); }
+    p.galley(Pos2::new(x + iw, r.center().y - g.size().y / 2.0), g, col);
+}
+
+/// The primary button of a screen.
+fn gold_btn(ui: &mut egui::Ui, label: &str, icon: Option<Ico>, size: Vec2) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let r = raised(ui, &resp, rect, true, 5.0);
+    centred(ui.painter(), r, label, icon, f_semi(if size.y >= 56.0 { 20.0 } else if size.y >= 46.0 { 17.0 } else { 14.5 }), INK);
+    named(resp, label).clicked()
+}
+
+/// Dark button; `outline` is the one that is switched on.
 fn dark_btn(ui: &mut egui::Ui, label: &str, icon: Option<Ico>, size: Vec2, outline: bool) -> bool {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let rect = rect.scale_from_center(motion::press(ui.ctx(), &resp));
-    let p = ui.painter();
-    let fill = if outline { if resp.hovered() { GOLD_BG } else { Color32::TRANSPARENT } } else if resp.hovered() { Color32::from_rgb(36, 36, 41) } else { Color32::from_rgb(26, 26, 30) };
-    let (stroke, fg) = if outline { (Stroke::new(1.5, Color32::from_rgb(232, 176, 48)), GOLD) } else { (Stroke::new(1.0, Color32::from_rgb(54, 54, 60)), CREAM) };
-    p.rect_filled(rect, 14.0, fill);
-    p.rect_stroke(rect, 14.0, stroke, egui::StrokeKind::Inside);
-    let fs = (size.y * 0.34).min(19.0);
-    let tw = p.layout_no_wrap(label.to_string(), f_med(fs), fg).size().x;
-    let total = tw + icon.map_or(0.0, |_| fs * 1.3 + 8.0);
-    let mut x = rect.center().x - total / 2.0;
-    if let Some(i) = icon { ico(p, i, Pos2::new(x + fs * 0.65, rect.center().y), fs * 1.25, fg); x += fs * 1.3 + 8.0; }
-    p.text(Pos2::new(x, rect.center().y), egui::Align2::LEFT_CENTER, label, f_med(fs), fg);
-    resp.clicked()
+    let r = raised(ui, &resp, rect, false, 5.0);
+    if outline { ui.painter().rect_stroke(r, 5.0, Stroke::new(1.5, GOLD), egui::StrokeKind::Inside); }
+    centred(ui.painter(), r, label, icon, f_med(if size.y >= 46.0 { 16.0 } else if size.y >= 38.0 { 14.5 } else { 13.5 }), if outline { GOLD } else { TEXT2 });
+    named(resp, label).clicked()
+}
+
+/// What a screen reader says for a painted button, and the hand cursor.
+fn named(resp: egui::Response, label: &str) -> egui::Response {
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// An on/off switch (Settings): gold when on; the knob slides.
@@ -1589,39 +1743,69 @@ fn toggle(ui: &mut egui::Ui, on: &mut bool) -> bool {
     if resp.clicked() { *on = !*on; }
     let t = if motion::on() { ui.ctx().animate_bool_with_time_and_easing(resp.id, *on, 0.15, egui::emath::easing::quadratic_out) } else if *on { 1.0 } else { 0.0 };
     let p = ui.painter();
-    p.rect_filled(rect, 13.0, Color32::from_rgb(52, 52, 58).lerp_to_gamma(GOLD, t));
-    if resp.hovered() { p.rect_stroke(rect, 13.0, Stroke::new(1.0, GOLD_HI), egui::StrokeKind::Outside); }
+    p.rect_filled(rect, 5.0, Color32::from_rgb(69, 66, 62).lerp_to_gamma(GOLD, t));
+    if resp.hovered() { p.rect_stroke(rect, 5.0, Stroke::new(1.0, GOLD_HI), egui::StrokeKind::Outside); }
     let c = Pos2::new(rect.left() + 13.0 + t * (rect.width() - 26.0), rect.center().y);
     p.circle_filled(c, 10.0, if t > 0.5 { Color32::from_rgb(28, 20, 4) } else { CREAM });
     resp.clicked()
 }
 
-/// Square icon button; `active` gives it the gold highlight.
-fn icon_btn(ui: &mut egui::Ui, k: Ico, size: f32, active: bool, tip: &str) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    let rect = rect.scale_from_center(motion::press(ui.ctx(), &resp));
-    let p = ui.painter();
-    let (fill, stroke, fg) = if active { (GOLD_BG, Stroke::new(1.5, Color32::from_rgb(232, 176, 48)), GOLD) }
-        else { (if resp.hovered() { Color32::from_rgb(34, 34, 39) } else { Color32::from_rgb(24, 24, 28) }, Stroke::new(1.0, Color32::from_rgb(52, 52, 58)), CREAM) };
-    p.rect_filled(rect, 14.0, fill);
-    p.rect_stroke(rect, 14.0, stroke, egui::StrokeKind::Inside);
-    ico(p, k, rect.center(), size * 0.46, fg);
-    resp.on_hover_text(tip).clicked()
+/// Icon button; `active` gives it the gold highlight, `enabled` off greys it out.
+fn icon_btn(ui: &mut egui::Ui, k: Ico, size: Vec2, active: bool, enabled: bool, tip: &str) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    if !enabled {
+        ui.painter().rect_filled(rect, 5.0, CARD);
+        ico(ui.painter(), k, rect.center(), 20.0, Color32::from_rgb(98, 95, 90));
+        return false;
+    }
+    let r = raised(ui, &resp, rect, false, 5.0);
+    if active { ui.painter().rect_filled(r, 5.0, GOLD_BG); ui.painter().rect_stroke(r, 5.0, Stroke::new(1.0, GOLD_LINE), egui::StrokeKind::Inside); }
+    ico(ui.painter(), k, r.center(), 20.0, if active { GOLD } else { TEXT2 });
+    named(resp, tip).on_hover_text(tip).clicked()
 }
 
-/// Bare icon (top bar).
-fn icon_only(ui: &mut egui::Ui, k: Ico, tip: &str) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
-    ico(ui.painter(), k, rect.center(), 24.0, if resp.hovered() { GOLD } else { CREAM });
-    resp.on_hover_text(tip).clicked()
+/// A slider with the app's gold track.
+fn gold_slider(ui: &mut egui::Ui, v: &mut u32, range: std::ops::RangeInclusive<u32>, step: f64, width: f32) -> egui::Response {
+    ui.scope(|ui| {
+        ui.spacing_mut().slider_width = width;
+        ui.visuals_mut().selection.bg_fill = GOLD;
+        ui.visuals_mut().widgets.inactive.bg_fill = LINE2;
+        ui.add(egui::Slider::new(v, range).step_by(step).show_value(false).trailing_fill(true))
+    }).inner
 }
 
-/// Green numbered circle of a suggestion line.
-fn num_badge(ui: &mut egui::Ui, n: usize) {
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
-    ui.painter().circle_filled(r.center(), 15.0, Color32::from_rgb(46, 158, 60));
-    ui.painter().circle_filled(r.center() - Vec2::new(0.0, 1.5), 13.5, GREEN);
-    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, n.to_string(), f_semi(16.0), Color32::WHITE);
+/// What somebody says: white, with a tail to the left, where the mascot is. The text inside is dark.
+fn bubble<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let out = egui::Frame::new().fill(Color32::WHITE).corner_radius(5.0).inner_margin(egui::Margin { left: 14, right: 14, top: 10, bottom: 11 }).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.visuals_mut().override_text_color = Some(Color32::from_rgb(75, 71, 65));
+        add(ui)
+    });
+    let r = out.response.rect;
+    let y = r.top() + 26.0;
+    ui.painter().add(egui::Shape::convex_polygon(vec![Pos2::new(r.left() + 0.5, y - 7.0), Pos2::new(r.left() + 0.5, y + 7.0), Pos2::new(r.left() - 7.0, y)], Color32::WHITE, Stroke::NONE));
+    out.inner
+}
+const BUBBLE_INK: Color32 = Color32::from_rgb(49, 46, 43);
+/// The first line of a bubble, with the icon of the move's class if it is about one.
+fn bubble_title(ui: &mut egui::Ui, class: Option<Class>, t: &str) {
+    if t.is_empty() { return; }
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 7.0;
+        if let Some(c) = class {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+            draw_icon(ui.painter(), r.center(), 10.5, c);
+        }
+        ui.add(egui::Label::new(egui::RichText::new(t).font(f_semi(16.0)).color(BUBBLE_INK)).wrap());
+    });
+}
+/// A pale green line in a bubble: the better move, or how far a lesson is.
+fn bubble_tag(ui: &mut egui::Ui, t: &str) {
+    ui.add_space(6.0);
+    egui::Frame::new().fill(Color32::from_rgb(238, 245, 230)).corner_radius(5.0).inner_margin(egui::Margin::symmetric(9, 3)).show(ui, |ui| {
+        ui.label(egui::RichText::new(t).font(f_semi(14.0)).color(Color32::from_rgb(60, 106, 25)));
+    });
 }
 
 /// "1. e4 e5 2. Nf3" (or "1... e5 2. Nf3" when black is to move)
@@ -1639,87 +1823,106 @@ fn numbered(shown: &Chess, sans: &[String]) -> String {
     out.join(" ")
 }
 
-/// Line chart of white's winning chances (0..100) with a soft gold area; `mark` is the ply to highlight.
-/// The evaluation over a game (white's chances, 0-100). In a review, `marks` puts the icons of the big moments on
-/// the line and a click jumps to that position (returned).
-fn win_chart(ui: &mut egui::Ui, series: &[f32], size: Vec2, mark: Option<usize>, small: bool, marks: &[(usize, Class)]) -> Option<usize> {
-    let (rect, resp) = ui.allocate_exact_size(size, if small { Sense::hover() } else { Sense::click() });
-    let p = ui.painter_at(rect.expand(8.0));
-    if small { p.rect_filled(rect, 12.0, CARD2); p.rect_stroke(rect, 12.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside); }
+/// The evaluation over a game (white's chances, 0-100): white's share in ivory. A gold line marks the position shown,
+/// `marks` the big moments; a click jumps to a position (returned).
+fn win_chart(ui: &mut egui::Ui, series: &[f32], h: f32, mark: Option<usize>, marks: &[(usize, Class)]) -> Option<usize> {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::click());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 5.0, FACE);
     if series.len() < 2 { return None; }
-    let pad = if small { 6.0 } else { 4.0 };
-    let (w, h) = (rect.width() - 2.0 * pad, rect.height() - 2.0 * pad);
-    let pt = |i: usize| Pos2::new(rect.left() + pad + w * i as f32 / (series.len() - 1) as f32, rect.top() + pad + h * (1.0 - series[i] / 100.0));
-    // area
+    let n = (series.len() - 1) as f32;
+    let pt = |i: usize| Pos2::new(rect.left() + rect.width() * i as f32 / n, rect.top() + 2.0 + (rect.height() - 4.0) * (1.0 - series[i] / 100.0));
     let mut mesh = egui::Mesh::default();
-    let (top_c, bot_c) = (Color32::from_rgba_unmultiplied(242, 193, 74, 70), Color32::from_rgba_unmultiplied(242, 193, 74, 0));
-    for i in 0..series.len() - 1 {
-        let (a, b) = (pt(i), pt(i + 1));
-        let base = mesh.vertices.len() as u32;
-        for (pos, c) in [(a, top_c), (b, top_c), (Pos2::new(b.x, rect.bottom() - pad), bot_c), (Pos2::new(a.x, rect.bottom() - pad), bot_c)] {
-            mesh.vertices.push(egui::epaint::Vertex { pos, uv: egui::epaint::WHITE_UV, color: c });
-        }
-        mesh.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    for i in 0..series.len() {
+        mesh.colored_vertex(pt(i), IVORY);
+        mesh.colored_vertex(Pos2::new(pt(i).x, rect.bottom()), IVORY);
+        let k = i as u32 * 2;
+        if i > 0 { mesh.add_triangle(k - 2, k - 1, k); mesh.add_triangle(k - 1, k + 1, k); }
     }
     p.add(egui::Shape::mesh(mesh));
-    if !small { // the 50% line
-        let y = rect.top() + pad + h * 0.5;
-        let mut x = rect.left() + pad;
-        while x < rect.right() - pad { p.line_segment([Pos2::new(x, y), Pos2::new((x + 4.0).min(rect.right() - pad), y)], Stroke::new(1.0, Color32::from_white_alpha(60))); x += 9.0; }
-    }
-    let line_col = if small { Color32::from_rgb(120, 220, 110) } else { GOLD };
-    p.add(egui::Shape::line((0..series.len()).map(pt).collect(), Stroke::new(if small { 2.0 } else { 2.4 }, line_col)));
-    let at = mark.map(|m| m.min(series.len() - 1)).unwrap_or(series.len() - 1);
-    let q = pt(at);
-    if !small { p.line_segment([Pos2::new(q.x, rect.top() + pad), Pos2::new(q.x, rect.bottom() - pad)], Stroke::new(1.2, Color32::from_white_alpha(120))); }
-    p.circle_filled(q, if small { 3.4 } else { 5.0 }, if small { Color32::from_rgb(239, 255, 216) } else { CREAM });
-    if !small { p.circle_stroke(q, 5.0, Stroke::new(2.0, GOLD)); }
-    for &(i, class) in marks { if i < series.len() { draw_icon(&p, pt(i), 7.5, class); } }
-    if !small {
-        if let Some(h) = resp.hover_pos() {
-            let i = (((h.x - rect.left() - pad) / w * (series.len() - 1) as f32).round().max(0.0) as usize).min(series.len() - 1);
-            p.line_segment([Pos2::new(pt(i).x, rect.top() + pad), Pos2::new(pt(i).x, rect.bottom() - pad)], Stroke::new(1.0, Color32::from_white_alpha(50)));
-            if resp.clicked() { return Some(i); }
-        }
-    }
-    None
+    p.add(egui::Shape::line((0..series.len()).map(pt).collect(), Stroke::new(1.0, IVORY))); // a smooth edge
+    p.add(egui::Shape::dashed_line(&[rect.left_center(), rect.right_center()], Stroke::new(1.0, Color32::from_rgb(150, 146, 138)), 4.0, 4.0));
+    if let Some(m) = mark { let x = pt(m.min(series.len() - 1)).x; p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(2.0, GOLD)); }
+    for &(i, class) in marks { if i < series.len() { p.circle(pt(i), 4.0, class.color(), Stroke::new(1.0, Color32::from_rgb(40, 38, 35))); } }
+    let i = resp.hover_pos().map(|q| (((q.x - rect.left()) / rect.width() * n).round().max(0.0) as usize).min(series.len() - 1))?;
+    p.line_segment([Pos2::new(pt(i).x, rect.top()), Pos2::new(pt(i).x, rect.bottom())], Stroke::new(1.0, Color32::from_black_alpha(110)));
+    resp.clicked().then_some(i)
 }
 
+/// A small line of values with a soft area under it (the rating).
+fn spark(p: &egui::Painter, rect: Rect, v: &[f32]) {
+    if v.len() < 2 { return; }
+    let (lo, hi) = v.iter().fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+    let pts: Vec<Pos2> = v.iter().enumerate().map(|(i, x)| Pos2::new(rect.left() + rect.width() * i as f32 / (v.len() - 1) as f32, rect.bottom() - 3.0 - (rect.height() - 6.0) * (x - lo) / (hi - lo).max(1.0))).collect();
+    let mut m = egui::Mesh::default();
+    for (i, q) in pts.iter().enumerate() {
+        m.colored_vertex(*q, Color32::from_rgba_unmultiplied(240, 182, 62, 45));
+        m.colored_vertex(Pos2::new(q.x, rect.bottom()), Color32::from_rgba_unmultiplied(240, 182, 62, 25));
+        let k = i as u32 * 2;
+        if i > 0 { m.add_triangle(k - 2, k - 1, k); m.add_triangle(k - 1, k + 1, k); }
+    }
+    p.add(egui::Shape::mesh(m));
+    p.add(egui::Shape::line(pts, Stroke::new(1.6, GOLD)));
+}
+
+/// A thin progress bar.
+fn bar(ui: &mut egui::Ui, f: f32) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
+    ui.painter().rect_filled(r, 3.0, FACE);
+    if f > 0.0 { ui.painter().rect_filled(Rect::from_min_size(r.min, Vec2::new((r.width() * f.min(1.0)).max(6.0), 6.0)), 3.0, GOLD); }
+}
+
+/// One line of text, cut with "…" at `w`.
+fn fit(ui: &egui::Ui, t: String, font: egui::FontId, col: Color32, w: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(t, font, col);
+    job.wrap = egui::text::TextWrapping { max_width: w.max(0.0), max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
+    ui.fonts_mut(|f| f.layout_job(job))
+}
 
 fn setup_style(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    let faces: [(&str, &'static [u8]); 3] = [
-        ("Inter", include_bytes!("../assets/fonts/Inter.ttf")),
-        ("Outfit-Medium", include_bytes!("../assets/fonts/Outfit-Medium.ttf")),
-        ("Outfit-SemiBold", include_bytes!("../assets/fonts/Outfit-SemiBold.ttf")),
-    ];
-    for (name, bytes) in faces { fonts.font_data.insert(name.to_string(), std::sync::Arc::new(egui::FontData::from_static(bytes))); }
-    fonts.families.get_mut(&egui::FontFamily::Proportional).unwrap().insert(0, "Inter".into());
-    for n in ["Outfit-Medium", "Outfit-SemiBold"] { fonts.families.insert(egui::FontFamily::Name(n.into()), vec![n.to_string(), "Inter".into()]); }
+    let mut add = |name: &str, data: egui::FontData| { fonts.font_data.insert(name.into(), std::sync::Arc::new(data)); };
+    add("Inter", egui::FontData::from_static(include_bytes!("../assets/fonts/Inter.ttf")));
+    add("Outfit", egui::FontData::from_static(include_bytes!("../assets/fonts/Outfit-SemiBold.ttf")));
+    // the font of Windows itself, read from its own folder; Inter where there is none
+    let dir = std::env::var_os("WINDIR").map(|d| PathBuf::from(d).join("Fonts")).unwrap_or_default();
+    let faces = [("text", "segoeui.ttf"), ("semibold", "seguisb.ttf"), ("bold", "segoeuib.ttf")].map(|(name, file)| {
+        let face = std::fs::read(dir.join(file)).ok().map(|b| add(name, egui::FontData::from_owned(b)));
+        (name, if face.is_some() { vec![name.to_string(), "Inter".into()] } else { vec!["Inter".to_string()] })
+    });
+    for (name, list) in faces {
+        if name == "text" { let f = fonts.families.get_mut(&egui::FontFamily::Proportional).unwrap(); f.splice(0..0, list); }
+        else { fonts.families.insert(egui::FontFamily::Name(name.into()), list); }
+    }
+    fonts.families.insert(egui::FontFamily::Name("brand".into()), vec!["Outfit".into(), "Inter".into()]);
     ctx.set_fonts(fonts);
     ctx.set_theme(egui::ThemePreference::Dark);
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = CARD;
     v.window_stroke = Stroke::new(1.0, LINE);
-    v.extreme_bg_color = Color32::from_rgb(14, 14, 16);
+    v.extreme_bg_color = BG;
     v.faint_bg_color = ROW_ALT;
     v.hyperlink_color = GOLD;
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, CREAM);
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
     v.widgets.inactive.fg_stroke = Stroke::new(1.0, CREAM);
     v.widgets.inactive.weak_bg_fill = CARD2;
-    v.widgets.inactive.bg_fill = Color32::from_rgb(44, 44, 49);
+    v.widgets.inactive.bg_fill = Color32::from_rgb(58, 56, 53);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, CREAM);
-    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(38, 38, 43);
+    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(58, 56, 53);
     v.widgets.active.weak_bg_fill = GOLD_BG;
     v.widgets.active.fg_stroke = Stroke::new(1.0, GOLD);
-    v.selection.bg_fill = Color32::from_rgb(88, 68, 20);
+    v.selection.bg_fill = Color32::from_rgb(110, 84, 28);
+    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open, &mut v.widgets.noninteractive] { w.corner_radius = 5.0.into(); }
+    v.widgets.open.weak_bg_fill = FACE;
+    v.window_corner_radius = 10.0.into();
+    v.menu_corner_radius = 10.0.into();
     v.selection.stroke = Stroke::new(1.0, GOLD);
     ctx.set_visuals(v);
     ctx.global_style_mut(|st| {
         use egui::TextStyle::*;
-        for (ts, sz) in [(Body, 15.5), (Button, 15.5), (Small, 13.0), (Monospace, 14.0), (Heading, 22.0)] { st.text_styles.insert(ts, egui::FontId::proportional(sz)); }
+        for (ts, sz) in [(Body, 14.5), (Button, 14.5), (Small, 12.5), (Monospace, 13.0), (Heading, 22.0)] { st.text_styles.insert(ts, egui::FontId::proportional(sz)); }
         st.spacing.item_spacing = Vec2::new(8.0, 6.0);
     });
 }
@@ -1736,21 +1939,12 @@ fn load_logo(ctx: &egui::Context) -> egui::TextureHandle {
     ctx.load_texture("logo", egui::ColorImage::from_rgba_unmultiplied([w, h], img.as_raw()), egui::TextureOptions::LINEAR)
 }
 
-/// Where the logo's parts are in the logo picture (normalised): 0 crown, 1 app icon, 2 knight.
-fn logo_uv(k: u8) -> Rect {
-    let (x0, y0, x1, y1) = match k { 0 => (500.0, 155.0, 755.0, 292.0), 1 => (340.0, 255.0, 915.0, 825.0), _ => (420.0, 300.0, 780.0, 640.0) };
-    Rect::from_min_max(Pos2::new(x0 / 1254.0, y0 / 1254.0), Pos2::new(x1 / 1254.0, y1 / 1254.0))
-}
-
-/// Window / taskbar icon: the logo's mark.
+/// Window / taskbar icon: the logo's mark (a small picture: the whole logo would take 40 ms to decode).
 fn app_icon() -> egui::IconData {
-    let img = image::load_from_memory(include_bytes!("../assets/logo.webp")).expect("logo").to_rgba8();
-    let crop = image::imageops::crop_imm(&img, 340, 250, 575, 575).to_image();
-    let small = image::imageops::resize(&crop, 256, 256, image::imageops::FilterType::Triangle);
-    egui::IconData { rgba: small.into_raw(), width: 256, height: 256 }
+    let img = image::load_from_memory(art::bytes("icon")).expect("icon").to_rgba8();
+    egui::IconData { width: img.width(), height: img.height(), rgba: img.into_raw() }
 }
 
-const INNER_COORDS: bool = true; // coordinates inside the edge squares, like chess.com
 impl App {
     fn player_name(&self, c: Color) -> String {
         match &self.mode {
@@ -1828,124 +2022,6 @@ impl App {
         if fen_of(start) != fen_of(&Chess::default()) { s += &format!("[SetUp \"1\"]\n[FEN \"{}\"]\n", fen_of(start)); }
         s += &format!("\n{} {res}\n", numbered(start, &sans));
         s
-    }
-
-    /// (title, text) of the card at the top: what the last move did, or a hint.
-    fn hero_text(&self, idx: usize) -> (String, String) {
-        if idx > 0 {
-            let (prev, mv) = (self.pos_at(idx - 1), &self.mvs[idx - 1]);
-            let (san, why, _) = explain(prev, mv);
-            let tag = match self.quality.get(idx - 1).and_then(|x| x.as_ref()) {
-                Some((c, Some(best))) => format!("  ·  {}", tr!("{} (melhor era {})", c.label(), best)),
-                Some((c, None)) => format!("  ·  {}", c.label()),
-                None => String::new(),
-            };
-            return (format!("{san}{tag}"), why);
-        }
-        if self.loaded.is_some() || self.pos.is_game_over() { (tl("Partida pronta.").into(), tl("Usa as setas ← → para percorrer a partida e vê a Análise.").into()) }
-        else { (tl("Joga um lance.").into(), tl("Eu digo o que ele faz e qual era o melhor.").into()) }
-    }
-
-    fn hints_block(&mut self, ui: &mut egui::Ui) {
-        if !self.hints_on {
-            card(ui, |ui| {
-                ui.label(egui::RichText::new(tl("Sugestões desligadas")).color(MUTED));
-                ui.horizontal(|ui| {
-                    if toggle(ui, &mut self.hints_on) { i18n::save_setting("hints_on", serde_json::json!(self.hints_on)); self.request_hints(); }
-                    ui.label(med(tl("Mostrar as 3 melhores jogadas"), 15.0));
-                });
-            });
-            return;
-        }
-        let idx = self.view.unwrap_or(self.hist.len());
-        // best move
-        if let Some(h) = self.hints.first().cloned() {
-            let series = self.review.as_ref().map(|r| r.series.clone());
-            egui::Frame::new().fill(Color32::from_rgb(18, 18, 20)).stroke(Stroke::new(1.5, Color32::from_rgb(232, 176, 48))).corner_radius(18.0)
-                .inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
-                        ico(ui.painter(), Ico::Star, r.center(), 24.0, GOLD);
-                        ui.label(med(tl("Melhor jogada"), 17.0));
-                    });
-                    ui.add_space(6.0);
-                    let total = ui.available_width();
-                    let spark_w = if series.is_some() { (total * 0.40).clamp(140.0, 230.0) } else { 0.0 };
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        let left_w = total - spark_w - if spark_w > 0.0 { 10.0 } else { 0.0 };
-                        egui::Frame::new().fill(CARD2).stroke(Stroke::new(1.0, LINE)).corner_radius(13.0).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
-                            ui.set_width(left_w - 26.0);
-                            ui.horizontal(|ui| {
-                                let (r, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
-                                self.piece_tile(ui.painter(), r, shakmaty::Piece { color: h.color, role: h.role });
-                                ui.label(semi(&h.san, 32.0));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| eval_pill(ui, &h.ev, h.white_cp >= 0, 20.0));
-                            });
-                        });
-                        if let Some(s) = &series { win_chart(ui, s, Vec2::new(spark_w, 62.0), Some(idx), true, &[]); }
-                    });
-                });
-        } else {
-            card(ui, |ui| { ui.label(egui::RichText::new(if self.waiting_hint { tl("A analisar…") } else { tl("Sem sugestões para esta posição.") }).color(MUTED)); });
-        }
-        ui.add_space(4.0);
-
-        // strength
-        ui.horizontal(|ui| {
-            ui.label(med(tl("Elo das sugestões"), 17.0));
-            let depth = match (self.hint_depth(), self.hint_at) {
-                (0, 0) => tl("(profundidade máx.)").to_string(),
-                (0, at) => tr!("(profundidade {})", at),
-                (d, _) => tr!("(profundidade {})", d),
-            };
-            ui.label(egui::RichText::new(depth).small().color(MUTED));
-        });
-        ui.scope(|ui| {
-            ui.spacing_mut().slider_width = (ui.available_width() - 96.0).max(80.0);
-            ui.visuals_mut().slider_trailing_fill = true;
-            ui.visuals_mut().selection.bg_fill = GOLD;
-            ui.visuals_mut().widgets.inactive.bg_fill = Color32::from_rgb(44, 44, 49);
-            ui.visuals_mut().widgets.hovered.bg_fill = GOLD_HI;
-            ui.visuals_mut().widgets.active.bg_fill = GOLD;
-            if ui.add(egui::Slider::new(&mut self.hint_elo, 1000..=2600).step_by(50.0)).changed() { i18n::save_setting("hint_elo", serde_json::json!(self.hint_elo)); self.request_hints(); }
-        });
-        ui.add_space(8.0);
-
-        // the three lines
-        let mut toggle = None;
-        let hints = self.hints.clone();
-        for (i, h) in hints.iter().enumerate() {
-            egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, LINE)).corner_radius(14.0).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    num_badge(ui, i + 1);
-                    eval_pill(ui, &h.ev, h.white_cp >= 0, 14.0);
-                    let open = self.expanded[i];
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (r, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                        ico(ui.painter(), if open { Ico::ChevD } else { Ico::ChevR }, r.center(), 22.0, if resp.hovered() { GOLD } else { CREAM });
-                        if resp.clicked() { toggle = Some(i); }
-                        ui.add(egui::Label::new(egui::RichText::new(&h.line).size(15.0)).truncate());
-                    });
-                });
-                if self.expanded[i] {
-                    ui.add_space(6.0);
-                    egui::Frame::new().fill(Color32::from_rgba_unmultiplied(76, 194, 89, 30)).stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(76, 194, 89, 120))).corner_radius(10.0).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal_top(|ui| {
-                            let (r, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
-                            ico(ui.painter(), Ico::Target, r.center(), 22.0, Color32::from_rgb(139, 229, 154));
-                            ui.add(egui::Label::new(egui::RichText::new(&h.text).size(14.5).color(Color32::from_rgb(222, 232, 220))).wrap());
-                        });
-                    });
-                }
-            });
-            ui.add_space(6.0);
-        }
-        if let Some(i) = toggle { self.expanded[i] = !self.expanded[i]; }
-        ui.add_space(6.0);
     }
 
     /// Opens the board editor on the position being shown.
@@ -2112,16 +2188,22 @@ fn dev_size() -> Option<[f32; 2]> {
     Some([w.parse().ok()?, h.parse().ok()?])
 }
 
+static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new(); // dev: see GAMBITO_PERF
+
 fn main() -> eframe::Result {
+    let _ = START.set(std::time::Instant::now());
     if let Some(m) = setup::mode() { i18n::init(); return setup::run(m); } // Gambito-Setup.exe / --uninstall
     migrate_old_data();
     i18n::init();
+    // read while the window is being made
+    let book = std::thread::spawn(|| timed("openings", book::Book::new));
+    let puzzles = std::thread::spawn(|| timed("puzzles", train::load_puzzles));
     let mut opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size(dev_size().unwrap_or([1366.0, 860.0])).with_min_inner_size([1000.0, 680.0]).with_active(!dev_window()).with_title("Gambito").with_icon(std::sync::Arc::new(app_icon())),
+        viewport: egui::ViewportBuilder::default().with_inner_size(dev_size().unwrap_or([1366.0, 860.0])).with_min_inner_size([1000.0, 680.0]).with_active(!dev_window()).with_title("Gambito").with_icon(std::sync::Arc::new(timed("icon", app_icon))),
         ..Default::default()
     };
     if dev_window() { opts.viewport = opts.viewport.with_position([-6000.0, 60.0]); } // off the screen: in nobody's way, and the real mouse can't wake it
-    eframe::run_native("Gambito", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    eframe::run_native("Gambito", opts, Box::new(|cc| Ok(Box::new(timed("app", || App::new(cc, book, puzzles))))))
 }
 
 /// Square the moved piece ends on (shakmaty reports the rook's square for castling).
@@ -2148,6 +2230,21 @@ mod tests {
         let pos: Chess = "4k3/2p5/3p4/8/8/8/8/3QK3 w - - 0 1".parse::<Fen>().unwrap().into_position(CastlingMode::Standard).unwrap();
         assert!(is_sacrifice(&pos, &mv(&pos, "Qxd6")));  // queen takes a pawn and is lost to cxd6
         assert!(!is_sacrifice(&pos, &mv(&pos, "Qd2")));  // quiet safe move
+    }
+
+    #[test]
+    fn reviews_survive_the_disk() {
+        let e = vec![Some((35, "e2e4".to_string(), Some(-20))), Some((-1000, "e1e2".into(), None)), None];
+        assert_eq!(parse_evals(&evals_text("Stockfish 19, profundidade 16", &e)), Some(("Stockfish 19, profundidade 16".into(), e)));
+        assert!(parse_evals("x\nlixo").is_none());
+    }
+
+    #[test]
+    fn exchanges() {
+        let at = |fen: &str, sq| exchange(&fen.parse::<Fen>().unwrap().into_position(CastlingMode::Standard).unwrap(), sq);
+        assert_eq!(at("4k3/8/2p5/3p4/8/8/8/3QK3 w - - 0 1", Square::D5), 0); // queen for a pawn: not worth it
+        assert_eq!(at("4k3/8/2p5/3n4/4P3/8/8/4K3 w - - 0 1", Square::D5), 2); // pawn takes knight, pawn takes pawn
+        assert_eq!(at("4k3/8/8/3r4/8/8/8/3QK3 w - - 0 1", Square::D5), 5);
     }
 
     #[test]

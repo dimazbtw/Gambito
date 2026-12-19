@@ -1,39 +1,81 @@
  (xeque!)	 (check!)
 (Ajustei de quem é a vez para a posição ser legal.)	(I changed whose turn it is so the position is legal.)
-(profundidade {})	(depth {})
-(profundidade máx.)	(max depth)
 +{} de material	+{} material
+1 casa mudou	1 square changed
+1 novo	1 new
 1. Ocupa o centro com peões (e4, d4).\n2. Desenvolve cavalos e bispos antes de mexer a dama.\n3. Faz o roque cedo para pôr o rei em segurança.\n4. Não mexas a mesma peça duas vezes sem razão.\n5. Liga as torres.\n\nDepois pratica com puzzles da abertura: armadilhas e táticas que aparecem logo nos primeiros lances.	1. Take the centre with pawns (e4, d4).\n2. Develop knights and bishops before moving the queen.\n3. Castle early to put the king in safety.\n4. Don't move the same piece twice without a reason.\n5. Connect the rooks.\n\nThen practise with opening puzzles: traps and tactics that show up in the first few moves.
+A abertura dos românticos do século XIX. Dás o peão de f para dominar o centro e abrir a coluna f contra o rei preto.\n\nO cavalo em f3 impede o xeque da dama em h4. Se as pretas seguram o peão com g5, ataca logo a cadeia com h4.\n\nO cavalo salta para e5, o bispo aponta a f7 e o centro é teu. Mas atenção: o teu rei também ficou sem um peão à frente, por isso desenvolve depressa.	The opening of the 19th-century romantics. You give up the f-pawn to rule the centre and open the f-file against the black king.\n\nThe knight on f3 stops the queen check on h4. If Black holds the pawn with g5, attack the chain at once with h4.\n\nThe knight jumps to e5, the bishop aims at f7 and the centre is yours. But careful: your own king has lost a pawn in front of it too, so develop quickly.
 A analisar…	Analysing…
+A análise aparece aqui no fim, com a precisão e os lances a rever.	The review shows up here at the end, with the accuracy and the moves to look at again.
+A atualização falhou: {}	The update failed: {}
 A avaliar a partida…	Reviewing the game…
-A avaliar…	Reviewing…
 A buscar partidas…	Fetching games…
+A cancelar…	Cancelling…
+A descarga falhou. Vê a ligação à internet.	The download failed. Check the internet connection.
+A descarregar… {}%	Downloading… {}%
 A engine "{}" parou ou não é UCI. Voltei ao {}.	The engine "{}" stopped or is not UCI. Switched back to {}.
 A engine defende o melhor que sabe.	The engine defends as well as it can.
 A engine está a pensar…	The engine is thinking…
+A força ajusta-se no próprio painel de sugestões.	The strength is set in the suggestions panel itself.
+A instalar agora	Installing now
+A instalar o Gambito e as engines…	Installing Gambito and the engines…
+A instalar…	Installing…
+A mais direta: atacas o peão de e4 logo no primeiro lance. Há pouca teoria para decorar.\n\nA dama recaptura e, quando o cavalo a ataca, vai para a5, onde está segura e crava o cavalo se o peão de d2 sair.\n\nCom c6 a dama ganha uma saída e o centro fica firme. O bispo de c8 sai para f5 ou g4 antes de jogares e6.	The most direct one: you attack the e4 pawn on the very first move. There is little theory to memorise.\n\nThe queen takes back and, when the knight hits it, goes to a5, where it is safe and pins the knight once the d2 pawn moves.\n\nWith c6 the queen gets a way out and the centre is firm. The c8 bishop comes out to f5 or g4 before you play e6.
+A partida terminou.	The game is over.
+A partida virou no lance {}.	The game turned on move {}.
 A posição lida não é legal: {}. Corrige as peças com o editor ou muda a vez.	The position read is not legal: {}. Fix the pieces with the editor or change whose turn it is.
+A procurar…	Checking…
+A reiniciar…	Restarting…
+A resposta agressiva ao Gambito da Dama: as pretas respondem a um gambito com outro.\n\nO peão de d4 crava-se no campo das brancas e incomoda o desenvolvimento delas. O lance natural, e3, é um erro.\n\nÉ a armadilha de Lasker: o peão chega a f2 com xeque e come em g1. Promove a cavalo, não a dama, porque o cavalo dá xeque!	The aggressive answer to the Queen's Gambit: Black meets a gambit with another.\n\nThe pawn on d4 sticks in White's camp and gets in the way of development. The natural move, e3, is a mistake.\n\nThis is Lasker's trap: the pawn reaches f2 with check and takes on g1. Promote to a knight, not a queen, because the knight gives check!
+A resposta clássica ao Gambito da Dama: não comes o peão, seguras o centro com e6.\n\nSe as brancas cravam o teu cavalo com Bg5, o bispo em e7 desfaz a cravada.\n\nFazes o roque e tens uma posição sem fraquezas. Depois, o cavalo vai para d7, e o avanço c5 liberta as tuas peças.	The classical answer to the Queen's Gambit: you don't take the pawn, you hold the centre with e6.\n\nIf White pins your knight with Bg5, the bishop on e7 breaks the pin.\n\nYou castle and have a position without weaknesses. Then the knight goes to d7, and the c5 break frees your pieces.
+A resposta mais jogada a e4. Em vez de copiares o peão do centro, controlas d4 a partir do lado.\n\nQuando as brancas abrem com d4, trocas o teu peão de c por um peão central. Ficas com a coluna c aberta e dois peões no centro contra um.\n\nEsta é a variante Najdorf: a6 tira a casa b5 às peças brancas e prepara b5. Muitas vezes há roques opostos e ataques dos dois lados.	The most played answer to e4. Instead of copying the centre pawn, you control d4 from the side.\n\nWhen White opens with d4, you trade your c-pawn for a central pawn. You get the open c-file and two centre pawns against one.\n\nThis is the Najdorf variation: a6 takes b5 away from the white pieces and prepares b5. Kings often castle on opposite sides and both attack.
+A terminar…	Finishing…
 A torre corta o rei numa fila ou coluna, como uma parede. O teu rei aproxima-se de frente ao outro (oposição), e então um xeque de torre empurra-o uma fila para trás. Repete até à borda e dá mate.\n\nSe o rei adversário atacar a torre, afasta-a para o outro lado do tabuleiro.	The rook cuts the king off on a rank or file, like a wall. Your king walks up face to face with the other one (opposition), and then a rook check pushes it back one rank. Repeat until the edge and mate.\n\nIf the enemy king attacks the rook, move it away to the other side of the board.
+A transferir…  {}%	Downloading…  {}%
+A transferir… ({} MB de {} MB)	Downloading… ({} MB of {} MB)
 A tua vez	Your move
+A verificar…	Checking…
 Abertura	Opening
 Aberturas	Openings
-Abrir	Open
+Abre o roque do adversário	Break open the castled king
+Abres o centro com d4 e, em vez de recuperares o peão, desenvolves o bispo para c4. É um gambito seguro, bom para começar.\n\nSe o cavalo preto sai para f6, e5 ataca-o. A resposta certa das pretas é d5, a atacar o teu bispo ao mesmo tempo.\n\nO bispo vai para b5, crava o cavalo de c6, e o teu cavalo recupera o peão em d4. Ficas com jogo ativo e sem material a menos.	You open the centre with d4 and, instead of taking the pawn back, develop the bishop to c4. It is a safe gambit, good to start with.\n\nIf the black knight comes to f6, e5 hits it. Black's right answer is d5, hitting your bishop at the same time.\n\nThe bishop goes to b5, pins the c6 knight, and your knight wins the pawn back on d4. You have active play and no material down.
+Abrir a lição	Open the lesson
 Abrir ficheiro…	Open file…
-Abrir imagem…	Open image…
-Abrir lição	Open lesson
+Abrir partida	Open game
 Adicionar engine UCI…	Add UCI engine…
 Adversário	Opponent
+Adversário extra, de {} · {}	Extra opponent, by {} · {}
 Afogamento: o rei não tinha lances e não estava em xeque. Deixa-lhe sempre uma casa até ao mate.	Stalemate: the king had no moves and was not in check. Always leave it a square until the mate.
-Ainda não há avaliação desta partida.	This game has not been reviewed yet.
-Ainda sem lances.	No moves yet.
+Agora jogam as brancas.	White to move now.
+Agora jogam as pretas.	Black to move now.
+Ainda não há partida.	No game yet.
+Ainda sem recorde	No record yet
 Ajuda	Help
+Aleatório	Random
+Alien Gambit	Alien Gambit
+Analisada com {}.	Reviewed with {}.
 Analisar	Analyse
-Analisar partidas	Analyse games
+Analisar outra vez	Review again
+Animações	Animations
 Antes de cada lance, faz duas perguntas: o que é que o adversário deixou sem defesa? E o que é que eu deixei? Uma peça atacada e sem defensores pode simplesmente ser comida.\n\nNo exemplo, o bispo em e6 não tem quem o defenda: Cxe6.	Before every move, ask two questions: what did my opponent leave undefended? And what did I? An attacked piece with no defenders can simply be taken.\n\nIn the example, the bishop on e6 has no defender: Nxe6.
+Análise	Review
 Análise da partida	Game review
+Análise das partidas	Game review
 Análise livre	Free analysis
+Análise pronta: precisão {}% das brancas e {}% das pretas.	Review ready: White's accuracy {}%, Black's {}%.
+Anónimo	Anonymous
+Apagar também os meus dados	Also delete my data
 Aprender	Learn
 Aprender estas peças	Learn these pieces
 Aprendi {} peças deste print. Os próximos prints com este estilo devem sair melhores.	I learned {} pieces from this screenshot. The next screenshots in this style should read better.
+As brancas	White
+As partidas analisadas ficam guardadas neste computador e abrem logo da próxima vez.	Reviewed games are kept on this computer and open at once the next time.
+As partidas que acabares contra a engine ficam aqui, para as reveres.	Games you finish against the engine are kept here, to review them.
+As peças desaparecem: segue os lances de cabeça e responde à pergunta.	The pieces disappear: follow the moves in your head and answer the question.
+As pretas	Black
+As tuas partidas online	Your online games
+Ataque Fígado Frito	Fried Liver Attack
+Ataque ao rei	Attack on the king
 Ataque ao roque	Kingside attack
 Ataque descoberto	Discovered attack
 Ataque na ala da dama	Queenside attack
@@ -41,73 +83,163 @@ Atenção: {} fica exposta a um ataque.	Careful: {} is left open to an attack.
 Atenção: {} fica exposto a um ataque.	Careful: {} is left open to an attack.
 Atrais uma peça do adversário, muitas vezes o rei, para uma casa má, quase sempre com um sacrifício. Lá, ela fica sujeita a um garfo, a uma cravada ou a mate.	You lure an enemy piece, often the king, onto a bad square, almost always with a sacrifice. There it falls to a fork, a pin or mate.
 Atração	Attraction
+Atualizar para {}	Update to {}
+Atualizações	Updates
 Avaliar partida	Review game
-Avaliação ao longo da partida	Evaluation over the game
+Azul	Blue
 Boa	Good
 Boa. O rating sobe.	Nice. Your rating goes up.
 Borracha	Eraser
 Brancas	White
 Brancas estão em cima no print	White is at the top of the screenshot
 Brancas ganham	White wins
-Brancas · precisão	White · accuracy
+Brancas jogam e dão mate	White to play and mate
 Brilhante	Brilliant
-Carregar	Load
+Cada engine tem o seu estilo: a mesma jogada pode ser brilhante para uma e boa para outra.	Every engine has its own style: the same move can be brilliant for one and good for another.
+Caiu! A peça pendurada foi capturada.	Crash! The hanging piece was taken.
+Cancelado.	Cancelled.
+Cancelar	Cancel
+Carregar mais antigas	Load older games
+Casa vazia	Empty square
+Casas seguras	Safe Squares
+Castanho	Brown
+Castiga os erros do início	Punish early mistakes
+Certo!	Correct!
 Certo! Continua.	Correct! Keep going.
 Chegaste lá, mas não conta como resolvido à primeira.	You got there, but it doesn't count as solved first time.
+Cinzento	Grey
+Clássico	Classic
 Cola aqui o PGN (de qualquer site)…	Paste the PGN here (from any site)…
-Colar print ou PGN	Paste screenshot or PGN
+Cola o texto, arrasta um ficheiro .pgn para a janela, ou abre-o.	Paste the text, drag a .pgn file onto the window, or open it.
 Com a dama, empurra o rei adversário para a borda: põe-na a um salto de cavalo dele e vai seguindo-o. Quando ele estiver na borda, traz o teu rei e dá mate.\n\nCuidado com o afogamento: se o rei adversário não tiver nenhum lance e não estiver em xeque, é empate. Deixa-lhe sempre uma casa até dares o mate.	With the queen, push the enemy king to the edge: keep her a knight's jump away from it and follow it. Once it is on the edge, bring your king over and mate.\n\nWatch out for stalemate: if the enemy king has no move and is not in check, it is a draw. Always leave it a square until you mate.
+Com as pretas, contra d4 e c4. Ofereces o peão de e5 e o cavalo salta para g4, para o recuperar.\n\nTodas as peças atacam e5: os dois cavalos e a dama em e7. O bispo dá xeque em b4 pelo caminho.\n\nE há uma armadilha famosa. Se as brancas comem o bispo com o peão de a3, o cavalo dá mate em d3: o peão de e2 está cravado pela dama e não o pode comer.	With Black, against d4 and c4. You offer the e5 pawn and the knight jumps to g4 to win it back.\n\nEvery piece attacks e5: both knights and the queen on e7. The bishop checks on b4 along the way.\n\nAnd there is a famous trap. If White takes the bishop with the a3 pawn, the knight mates on d3: the e2 pawn is pinned by the queen and cannot take it.
+Com dica ou solução, a linha não conta.	With a hint or the solution, the line doesn't count.
 Com dica ou solução, o puzzle não conta como resolvido.	With a hint or the solution, the puzzle doesn't count as solved.
+Com muitas peças no tabuleiro	With many pieces on the board
+Combinação longa	Long combination
 Começar	Start
+Começar a lição	Start the lesson
 Concluir	Done
-Concluída	Done
 Conseguiste!	You did it!
-Continua de onde paraste	Pick up where you left off
-Contra a engine, com o Elo que quiseres, e as 3 melhores jogadas explicadas.	Against the engine, at any Elo you like, with the 3 best moves explained.
-Copiar	Copy
-Copiar a partida (PGN)	Copy the game (PGN)
+Continuar	Continue
+Continuar a lição	Continue the lesson
+Continuar a partida	Continue the game
+Contra d4, f5 controla a casa e4 e mostra logo a intenção: atacar na ala do rei.\n\nO cavalo em f6 e o peão em e6 seguram o centro. Cuidado com a diagonal de e8 a h5: o teu rei perdeu um peão de proteção.\n\nDepois do roque, a dama costuma ir para e8 e h5, e o ataque começa. É uma defesa ambiciosa e com mais risco.	Against d4, f5 controls the e4 square and shows its intention at once: to attack on the kingside.\n\nThe knight on f6 and the pawn on e6 hold the centre. Mind the diagonal from e8 to h5: your king has lost a protecting pawn.\n\nAfter castling, the queen often goes to e8 and h5, and the attack begins. It is an ambitious defence, with more risk.
+Contra d4, para quem gosta de atacar. Deixas as brancas fazerem um centro enorme e pões o bispo em g7.\n\nFazes o roque primeiro: o rei fica seguro antes de o centro abrir.\n\nAgora e5. Se as brancas fecham o centro com d5, o plano é avançar o peão de f e atacar o rei delas.	Against d4, for those who like to attack. You let White build a huge centre and put the bishop on g7.\n\nYou castle first: the king is safe before the centre opens.\n\nNow e5. If White closes the centre with d5, the plan is to push the f-pawn and attack the white king.
+Contra o {} · Elo {}	Against {} · Elo {}
+Contragambito Albin	Albin Countergambit
+Copiar FEN	Copy FEN
+Copiar PGN	Copy PGN
+Copiar versão	Copy version
 Corrigir posição	Fix position
 Cravada	Pin
-Ctrl+V, arrastar a imagem para a janela, ou:	Ctrl+V, drag the image onto the window, or:
+Criar atalho no ambiente de trabalho	Create a desktop shortcut
 Curto	Short
+Cálculo	Calculation
 D	L
+Damas por cores	Colour Queens
+Dar mate	Checkmate
+Das defesas mais seguras contra e4. Com c6 apoias d5 sem prender o bispo de c8, ao contrário da Francesa.\n\nTrocas em e4 e o bispo sai logo para f5, a atacar o cavalo.\n\nSe as brancas avançam o peão de h, abre a casa h7 para o bispo com h6. Depois: cavalo em d7, o outro em f6, e6 e roque.	One of the safest defences against e4. With c6 you support d5 without locking in the c8 bishop, unlike the French.\n\nYou trade on e4 and the bishop comes out to f5 at once, hitting the knight.\n\nIf White pushes the h-pawn, make room for the bishop on h7 with h6. Then: knight to d7, the other to f6, e6 and castle.
+Das mais respeitadas contra d4. O bispo crava o cavalo em b4 e impede as brancas de jogarem e4.\n\nFazes o roque e manténs a escolha: podes trocar em c3 e deixar às brancas peões dobrados.\n\nCom d5 e c5 atacas o centro pelos dois lados, com todas as peças a sair com facilidade.	One of the most respected against d4. The bishop pins the knight from b4 and stops White from playing e4.\n\nYou castle and keep your options: you can trade on c3 and leave White with doubled pawns.\n\nWith d5 and c5 you hit the centre from both sides, and all your pieces come out easily.
+De 1000 a 2600.	From 1000 to 2600.
+Defendes d5 com o peão de c, para deixares a diagonal do bispo de c8 aberta.\n\nCom os cavalos cá fora, podes mesmo comer em c4 e ameaçar b5. Por isso as brancas costumam responder com a4.\n\nO bispo sai para f5 antes de jogares e6. É a grande vantagem da Eslava sobre o Gambito da Dama Recusado.	You defend d5 with the c-pawn, to keep the c8 bishop's diagonal open.\n\nWith the knights out, you can actually take on c4 and threaten b5. That is why White usually answers a4.\n\nThe bishop comes out to f5 before you play e6. That is the Slav's great advantage over the Queen's Gambit Declined.
 Defesa	Defence
+Defesa Caro-Kann	Caro-Kann Defence
+Defesa Escandinava	Scandinavian Defence
+Defesa Eslava	Slav Defence
+Defesa Francesa	French Defence
+Defesa Grünfeld	Grünfeld Defence
+Defesa Holandesa	Dutch Defence
+Defesa Nimzo-Índia	Nimzo-Indian Defence
+Defesa Pirc	Pirc Defence
+Defesa Russa	Petrov Defence
+Defesa Siciliana	Sicilian Defence
 Defesa máxima	Full-strength defence
+Defesa Índia do Rei	King's Indian Defence
+Defesas	Defences
 Definições	Settings
-Definições (engines, Elo)	Settings (engines, Elo)
+Deixas as brancas ocuparem o centro, para o atacares depois com as peças.\n\nO bispo vai para g7 e olha para o centro pela diagonal grande.\n\nCom o rei em segurança, rompe com e5 ou c5. Não esperes demasiado: sem esse contra-ataque, as brancas ficam com espaço a mais.	You let White take the centre, to attack it later with your pieces.\n\nThe bishop goes to g7 and looks at the centre along the long diagonal.\n\nWith the king safe, break with e5 or c5. Don't wait too long: without that counter-attack, White has too much space.
+Descarrega a versão nova, fecha o Gambito e volta a abri-lo já atualizado.	Downloads the new version, closes Gambito and opens it again, updated.
+Descobre as casas que mudaram	Find the squares that changed
 Descobre um ataque {} sobre {}.	It uncovers an attack by {} on {}.
 Desfazer	Undo
+Desinstalar	Uninstall
+Desinstalar o Gambito	Uninstall Gambito
+Desistir	Resign
+Desististe	You resigned
 Desobstrução	Clearance
 Desvio	Deflection
 Dica	Hint
+Diz se o lance da seta é legal ou ilegal, antes que o tempo acabe.	Say whether the arrow's move is legal or illegal before time runs out.
 Dois lances para o mate. Muitas vezes o primeiro é um xeque ou um sacrifício que tira a última casa de fuga ao rei. Pensa em todas as respostas do adversário antes de jogar.	Two moves to mate. The first is often a check or a sacrifice that takes away the king's last escape square. Think through every reply before you move.
+Dois minutos a dar mate	Two minutes of checkmates
+Dois peões por desenvolvimento. Começas com d4 e, quando as pretas comem, ofereces outro com c3.\n\nDeixa-as comer e põe o bispo em c4, a olhar para f7.\n\nOs teus dois bispos apontam ao rei preto em diagonais abertas, e as pretas ainda não desenvolveram nada. A melhor defesa delas é devolver um peão com d5, para respirar.	Two pawns for development. You start with d4 and, when Black takes, offer another with c3.\n\nLet Black take and put the bishop on c4, looking at f7.\n\nYour two bishops point at the black king along open diagonals, and Black has developed nothing yet. The best defence is to give a pawn back with d5, to breathe.
+Dourado	Gold
 Duas peças dão xeque ao mesmo tempo. Não há bloqueio nem captura que resolva os dois xeques: o rei é obrigado a fugir. É o ataque descoberto mais forte que existe.\n\nNo exemplo, Cf6+ dá xeque com o cavalo e, ao mesmo tempo, abre a coluna e para a torre.	Two pieces give check at once. No block or capture can answer both checks: the king has to run. It is the strongest discovered attack there is.\n\nIn the example, Nf6+ gives check with the knight and at the same time opens the e-file for the rook.
+Dá uma peça para ganhar mais	Give a piece to win more
 E	D
 Editar tabuleiro	Edit board
+Editor	Editor
 Editor aberto: escolhe uma peça e clica nas casas.	Editor open: pick a piece and click the squares.
+Ela aparece no fim da partida, mas também a podes pedir já.	It shows up when the game ends, but you can ask for it now.
 Eliminar o defensor	Capturing the defender
 Elo das sugestões	Suggestion strength (Elo)
-Elo: {}	Elo: {}
-Em breve	Coming soon
+Elo estimado	Estimated Elo
+Em espera	Waiting
+Em vez de defenderes o peão de e5, atacas o de e4. Também se chama Petrov e é muito sólida.\n\nAtenção: não comas em e4 logo a seguir, porque De2 ganha material. Primeiro expulsa o cavalo com d6.\n\nSó depois recuperas o peão. Com d5 o teu cavalo fica firme no centro e a posição é simétrica e segura.	Instead of defending the e5 pawn, you attack the one on e4. It is also called the Russian Defence and it is very solid.\n\nCareful: don't take on e4 right away, because Qe2 wins material. First chase the knight away with d6.\n\nOnly then win the pawn back. With d5 your knight stands firm in the centre and the position is symmetrical and safe.
 Empate	Draw
 Empate.	Draw.
 En passant	En passant
+Encontra as cartas iguais	Find the matching cards
 Encontra o melhor lance.	Find the best move.
+Encontra o peão	Find the pawn
 Encontra o próximo lance das brancas.	Find White's next move.
 Encontra o próximo lance das pretas.	Find Black's next move.
+Encontra os {} peões	Find the {} pawns
+Encontra quem ataca o rei	Find who attacks the king
+Engine	Engine
 Engine "{}" adicionada e escolhida como adversária.	Engine "{}" added and chosen as the opponent.
+Engine da análise	Review engine
+Engine das sugestões	Suggestions engine
+Engine e profundidade	Engine and depth
+Engines	Engines
+Era ilegal	It was illegal
+Era legal	It was legal
 Erro	Mistake
+Escolhe o idioma do instalador e do Gambito.	Choose the language of the installer and of Gambito.
+Escolhe onde instalar o Gambito e as opções de atalho.	Choose where to install Gambito and the shortcut options.
+Escolhe uma pasta válida.	Choose a valid folder.
 Escolhe uma peça (ou a borracha) e clica nas casas do tabuleiro.	Pick a piece (or the eraser) and click the squares on the board.
+Escolher engines de xadrez	Choose chess engines
+Escolher à sorte	Pick one for me
 Escreve o nome de utilizador.	Type the username.
+Escreve o teu nome de utilizador do Lichess para veres as tuas partidas.	Type your Lichess username to see your games.
+Escreve o teu nome de utilizador do chess.com para veres as tuas partidas.	Type your chess.com username to see your games.
 Espeto	Skewer
 Esta partida não tem lances.	This game has no moves.
+Este lance pode jogar-se?	Can this move be played?
 Este utilizador não tem partidas públicas.	This user has no public games.
+Estuda a posição	Study the position
+Estuda o tabuleiro	Study the board
+Estuda o tabuleiro, carrega em Pronto e toca em todas as casas que mudaram.	Study the board, press Ready, then tap every square that changed.
+Estás a experimentar outros lances.	You are trying other moves.
 Eu digo o que ele faz e qual era o melhor.	I'll tell you what it does and what the best one was.
 Excelente	Excellent
 Exercícios	Puzzles
+FEN copiado para a área de transferência.	FEN copied to the clipboard.
 FEN inválido: {}	Invalid FEN: {}
+Falhou	Failed
+Faltam {} casas seguras neste tabuleiro.	{} safe squares left on this board.
+Fase da partida	Phase of the game
+Faz o máximo de xeque-mates em dois minutos, do mate em 1 ao mate em 3. Três erros e acaba.	Deliver as many checkmates as you can in two minutes, from mate in 1 to mate in 3. Three mistakes and it is over.
+Fecha o Gambito antes de desinstalar.	Close Gambito before uninstalling.
+Fechar	Close
 Fechar editor	Close editor
+Feltro	Felt
+Fica claramente a ganhar	End up clearly winning
 Fica para a próxima	Next time
+Fim da partida (End)	End of the game (End)
+Fim do jogo	Game over
 Finais	Endgames
 Final	Endgame
 Final de bispos	Bishop endgame
@@ -115,39 +247,94 @@ Final de cavalos	Knight endgame
 Final de damas	Queen endgame
 Final de peões	Pawn endgame
 Final de torres	Rook endgame
+Foge das peças pretas	Stay clear of the black pieces
+Força (Elo)	Strength (Elo)
 Gafe	Blunder
+Galáxia	Galaxy
+Gambito	Gambito
+Gambito (Aplicação)	Gambito (App)
+Gambito Benko	Benko Gambit
+Gambito Budapeste	Budapest Gambit
+Gambito Dinamarquês	Danish Gambit
+Gambito Englund	Englund Gambit
+Gambito Escocês	Scotch Gambit
+Gambito Evans	Evans Gambit
+Gambito Smith-Morra	Smith-Morra Gambit
+Gambito Stafford	Stafford Gambit
+Gambito Vienense	Vienna Gambit
+Gambito da Dama	Queen's Gambit
+Gambito da Dama Recusado	Queen's Gambit Declined
+Gambito do Rei	King's Gambit
+Gambito — Instalador	Gambito — Installer
+Gambitos	Gambits
+Ganhar material	Win material
+Ganhar vantagem	Win an advantage
 Garfo	Fork
+Gelo	Ice
+Geral	General
+Gratuito, sem anúncios, sem conta e de código aberto (GPL-3.0).	Free, no ads, no account, and open source (GPL-3.0).
 Guarda o aspeto das peças deste print (já corrigido) para ler melhor os próximos.	Saves how the pieces in this (corrected) screenshot look, to read the next ones better.
-Hoje não saiu. Podes rever a solução.	Not solved today. You can review the solution.
+Há uma versão nova do Gambito: {}. Carrega em "Atualizar" no menu.	A new version of Gambito is out: {}. Press "Update" in the menu.
+Há uma versão nova: usa o botão Atualizar no menu.	A new version is out: use the Update button in the menu.
+Idioma	Language
 Igualar	Equality
-Imagem	Image
+Ilegal  (F)	Illegal  (F)
+Imagem ou PGN	Image or PGN
 Importar imagem	Import image
 Imprecisão	Inaccuracy
+Iniciar o Gambito	Start Gambito
+Instalado	Installed
+Instalar	Install
+Instalação concluída	Installation complete
 Interferência	Interference
 Início	Home
+Início da partida (Home)	Start of the game (Home)
+Joga a abertura toda de memória, sem erros nem dicas.	Play the whole opening from memory, with no mistakes or hints.
+Joga a abertura toda de memória.	Play the whole opening from memory.
 Joga contra a engine até promoveres o peão.	Play against the engine until you promote the pawn.
 Joga contra a engine, que defende o melhor que sabe, até dares mate.	Play against the engine, which defends as well as it can, until you mate.
 Joga um lance.	Make a move.
+Jogam as brancas	White to move
+Jogam as brancas. Encontra o melhor lance.	White to move. Find the best move.
+Jogam as pretas	Black to move
+Jogam as pretas. Encontra o melhor lance.	Black to move. Find the best move.
 Jogar	Play
-Jogar os dois lados (sem engine)	Play both sides (no engine)
+Jogar de brancas	Play as White
+Jogar de pretas	Play as Black
+Jogar os dois lados	Play both sides
 Jogas com as brancas	You play White
 Jogas com as pretas	You play Black
+Jogo de hoje	Today's game
+Jogos	Games
 Já não há material para ganhar.	There is no longer enough material to win.
+Já não há peças para dar xeque-mate.	There are not enough pieces left to checkmate.
+Já o jogaste hoje. Amanhã há outro.	You already played it today. There is another one tomorrow.
+Já sabes esta abertura de memória.	You know this opening by heart.
 Já tinhas feito este puzzle: não conta para o rating.	You had done this puzzle before: it doesn't count for your rating.
+Lance anterior (←)	Previous move (←)
 Lance calmo	Quiet move
 Lance intermédio	Intermezzo
+Lance seguinte (→)	Next move (→)
 Lance {} · Elo {}	Move {} · Elo {}
 Lances	Moves
 Lances a rever	Moves to review
+Lances restantes: {}	Moves left: {}
+Lances, capturas, xeques, fim da partida e respostas certas ou erradas.	Moves, captures, checks, game end, and right or wrong answers.
+Lava	Lava
+Legal  (J)	Legal  (J)
+Legal ou ilegal?	Legal or Illegal?
+Leva o peão à promoção	Take the pawn to promotion
+Lição concluída	Lesson completed
 Lição concluída.	Lesson complete.
-Lições	Lessons
-Lições concluídas	Lessons completed
+Lição concluída: {}	Lesson complete: {}
 Longo	Long
-Lê a ideia, vê o exemplo e pratica.	Read the idea, see the example and practise.
-Lê a ideia, vê o exemplo e pratica. {} de {} lições concluídas.	Read the idea, see the example and practise. {} of {} lessons completed.
+Lê a posição de um print do tabuleiro.	Reads a board from a screenshot.
 Língua	Language
-Mais antigas	Older
+Madeira	Wood
+Madeira maciça	Solid wood
+Madeira seca	Dry wood
 Mais opções	More options
+Mais puzzles	More puzzles
 Mais uma dica	Another hint
 Mate	Mate
 Mate abafado	Smothered mate
@@ -165,177 +352,330 @@ Mate forçado em {} lances.	Forced mate in {} moves.
 Mate na última fila	Back-rank mate
 Mate árabe	Arabian mate
 Mates	Mates
+Mates contra o relógio	Mate Sprint
 Meio-jogo	Middlegame
+Melhor era {}.	{} was better.
 Melhor jogada	Best move
-Melhor série seguida	Best streak
+Memoriza onde estão os peões e toca em todas as casas onde estavam.	Memorise where the pawns stand, then tap every square they were on.
+Memoriza!	Memorise!
+Memória	Memory
+Memória de peões	Pawn Recall
 Mexes uma peça e abres a linha de outra que estava atrás dela. Ficam duas ameaças num só lance: a da peça que se mexeu e a da que ficou a descoberto.\n\nNo exemplo, o bispo come a dama em a8 e, ao sair da coluna e, a torre dá xeque ao rei.	You move one piece and open the line of another one behind it. That makes two threats in a single move: the piece that moved and the one it uncovered.\n\nIn the example, the bishop takes the queen on a8 and, by leaving the e-file, lets the rook give check.
 Mostrar as 3 melhores jogadas	Show the 3 best moves
+Movimento suave nos ecrãs, botões e peças. Desliga para reduzir o movimento.	Smooth motion on screens, buttons and pieces. Turn it off to reduce motion.
 Muito longo	Very long
+Mármore	Marble
+Máxima	Maximum
+Na Abertura Italiana, b4 oferece um peão para afastar o bispo preto. O que ganhas é tempo: c3 ataca o bispo e prepara d4.\n\nCom c3 e d4, abres o centro enquanto o rei preto ainda está em e8.\n\nFaz o roque sem pressa de recuperar os peões. Db3, e5 e Ba3 são as ideias seguintes: todas apontam ao rei que ficou no meio.	In the Italian Game, b4 offers a pawn to lure the black bishop away. What you win is time: c3 hits the bishop and prepares d4.\n\nWith c3 and d4 you open the centre while the black king is still on e8.\n\nCastle, with no hurry to win the pawns back. Qb3, e5 and Ba3 are the next ideas: they all point at the king stuck in the middle.
+Na Defesa Russa, deixas o peão de e5 e ofereces a troca de cavalos. Em troca, as tuas peças saem muito depressa.\n\nO bispo em c5 e o cavalo em f6 apontam a f2, o ponto fraco das brancas.\n\nSe as brancas cravam o cavalo com Bg5, come em e4 na mesma! Quem leva a tua dama recebe mate com os dois bispos e o cavalo. Contra uma boa defesa ficas com um peão a menos, por isso usa-o em partidas rápidas.	In the Petrov Defence, you leave the e5 pawn and offer to trade knights. In return, your pieces come out very fast.\n\nThe bishop on c5 and the knight on f6 point at f2, White's weak spot.\n\nIf White pins the knight with Bg5, take on e4 anyway! Whoever grabs your queen gets mated by the two bishops and the knight. Against good defence you are a pawn down, so use it in fast games.
+Na Defesa dos Dois Cavalos, o cavalo em g5 e o bispo em c4 atacam juntos a casa f7. As pretas têm de jogar d5.\n\nSe elas recapturam em d5 com o cavalo, sacrificas o teu em f7, e o rei tem de sair.\n\nDf3+ dá xeque e ataca o cavalo de d5. O rei vai para e6 para o defender, e Cc3 junta mais um atacante. Com as pretas, evita tudo isto com Ca5 em vez de recapturar.	In the Two Knights Defence, the knight on g5 and the bishop on c4 hit f7 together. Black has to play d5.\n\nIf Black takes back on d5 with the knight, you sacrifice yours on f7, and the king must come out.\n\nQf3+ gives check and attacks the d5 knight. The king goes to e6 to defend it, and Nc3 adds one more attacker. As Black, avoid all this with Na5 instead of taking back.
 Na linha principal ganha 1 ponto de material.	The main line wins 1 point of material.
 Na linha principal ganha {} pontos de material.	The main line wins {} points of material.
+Na primeira vez, segue a do Windows.	The first time, it follows Windows.
 Na área de transferência não há um print nem um PGN.	The clipboard has no screenshot and no PGN.
-No tabuleiro: um puzzle deste tema, com o lance certo a verde.	On the board: a puzzle on this theme, with the right move in green.
-Novo (B)	New (W)
-Novo (B) joga de brancas · Novo (P) joga de pretas	New (W) plays White · New (B) plays Black
-Novo (P)	New (B)
+Nasceu na internet, contra a Defesa Caro-Kann. Em vez de trocares os cavalos, saltas para g5, a olhar para f7.\n\nQuando o peão de h6 te ataca, sacrificas o cavalo em f7. O rei preto tem de o comer e fica a descoberto no meio do tabuleiro.\n\nDepois, Cf3 ameaça logo um xeque em e5. Se as pretas cravam esse cavalo com Bg4, ele salta na mesma: dá xeque e ataca o bispo. Para a engine, as pretas estão melhor se se defenderem bem, mas em partidas rápidas é muito difícil.	Born on the internet, against the Caro-Kann Defence. Instead of trading knights, you jump to g5, looking at f7.\n\nWhen the h6 pawn attacks you, you sacrifice the knight on f7. The black king has to take it and stands exposed in the middle of the board.\n\nThen Nf3 threatens a check on e5 at once. If Black pins that knight with Bg4, it jumps anyway: it gives check and attacks the bishop. The engine prefers Black with good defence, but in fast games that is very hard.
+Nogueira	Walnut
+Normal	Normal
+Nova melhor sequência: {} puzzles certos seguidos!	New best streak: {} puzzles right in a row!
+Novo hoje	New today
 Novo jogo	New game
+Novo recorde em {}: {}	New record in {}: {}
+Novo recorde!	New record!
 Não consegui abrir a imagem: {}	Couldn't open the image: {}
 Não consegui abrir o ficheiro: {}	Couldn't open the file: {}
+Não consegui copiar o Gambito para esta pasta. Se estiver aberto, fecha-o e tenta de novo.	Could not copy Gambito to this folder. If it is open, close it and try again.
+Não consegui descarregar: {}. Volta a correr o instalador para as juntar.	Could not download: {}. Run the installer again to add them.
 Não consegui ler a partida: {}	Couldn't read the game: {}
+Não consegui ver se há versão nova.	Could not check for a new version.
+Não dá para trocar a vez: o rei de quem acabou de jogar ficaria em xeque.	Can't switch the turn: the king of the side that just moved would be in check.
 Não encontrei nenhuma partida neste ficheiro.	I found no game in this file.
 Não encontrei nenhuma partida neste texto.	I found no game in this text.
 Não encontrei o tabuleiro. Usa um print do tabuleiro verde (chess.com) ou castanho (lichess).	I couldn't find the board. Use a screenshot of the green (chess.com) or brown (lichess) board.
 Não encontrei puzzles com esse tema.	I found no puzzles on that theme.
+Não era isso	Not that
+Não instaladas: {}. Volta a correr o instalador para as juntar.	Not installed: {}. Run the installer again to add them.
 Não é isso.	Not that one.
+Não é mate	Not mate
+O Gambito foi instalado com sucesso no teu computador.	Gambito was installed successfully on your computer.
+O Gambito foi removido	Gambito was removed
+O Lichess pediu para esperar. Tenta daqui a um minuto.	Lichess asked us to wait. Try again in a minute.
+O Lichess respondeu com o erro {}.	Lichess answered with error {}.
 O PGN tem {} partidas: escolhe uma.	The PGN has {} games: pick one.
 O adversário joga…	Your opponent moves…
 O chess.com pediu para esperar. Tenta daqui a um minuto.	chess.com asked us to wait. Try again in a minute.
 O chess.com respondeu com o erro {}.	chess.com answered with error {}.
+O ficheiro descarregado não é o esperado (SHA-256 diferente).	The downloaded file is not the expected one (different SHA-256).
+O final mais frequente	The most common endgame
 O motor "{}" não arranca.	The engine "{}" won't start.
+O multiplicador sobe até alguém deixar uma peça pendurada. Recolhe o ouro antes que ela caia, ou voltas aos 100.	The multiplier climbs until someone leaves a piece hanging. Cash out your gold before it falls, or you go back to 100.
+O que está agora em {}?	What is on {} now?
+O que mudou?	What Changed?
 O rei está rodeado pelas próprias peças e não tem para onde ir. Basta um xeque de cavalo, que não se pode tapar.\n\nNo exemplo, Cf7#.	The king is boxed in by its own pieces and has nowhere to go. A knight check, which cannot be blocked, is enough.\n\nIn the example, Nf7#.
 O rei rocado fica atrás dos seus peões. Se nenhuma peça guardar a última fila, uma torre ou a dama dá mate lá atrás. Para te defenderes, abre uma "janela" (h3 ou g3) ou mantém uma torre na primeira fila.\n\nNo exemplo, Ta8#.	A castled king sits behind its pawns. If no piece guards the back rank, a rook or the queen can mate it there. To defend, open a "window" (h3 or g3) or keep a rook on the first rank.\n\nIn the example, Ra8#.
 O rei vai à frente do peão e abre-lhe caminho. Oposição: os reis frente a frente, com uma casa entre eles, e o adversário é que tem de jogar. Quem tem a oposição obriga o outro rei a ceder.\n\nCom o teu rei na sexta fila à frente do peão, a vitória é certa. Leva o peão até à promoção.	The king walks in front of the pawn and clears its way. Opposition: the kings face to face, one square apart, with the other side to move. Whoever has the opposition forces the other king to give way.\n\nWith your king on the sixth rank in front of the pawn, the win is certain. Take the pawn all the way to promotion.
 O teu progresso	Your progress
 Objetivo: dar xeque-mate.	Goal: checkmate.
 Objetivo: levar o peão até à promoção.	Goal: promote the pawn.
-PGN	PGN
+Obrigatória: joga, sugere lances e avalia.	Required: plays, suggests moves and reviews games.
+Observa o caminho	Watch the path
+Oceano	Ocean
+Ofereces o peão de c4 para tirar o peão preto do centro. Quase não é um sacrifício: se as pretas o comerem, vais recuperá-lo com calma, e o centro fica teu.\n\nSe elas tentarem guardar o peão com b5, ataca a cadeia com a4 antes que ela fique firme.\n\nTrocados os peões, Df3 ataca a torre de a8 pela diagonal aberta, e as pretas perdem uma peça. É por isso que, neste gambito, o melhor é devolver o peão.	You offer the c4 pawn to pull the black pawn out of the centre. It is hardly a sacrifice: if Black takes it, you win it back calmly and the centre is yours.\n\nIf Black tries to keep the pawn with b5, attack the chain with a4 before it gets solid.\n\nOnce the pawns are traded, Qf3 hits the a8 rook along the open diagonal and Black loses a piece. That is why, in this gambit, it is best to give the pawn back.
+Onde estavam os peões?	Where were the pawns?
+Onde está agora {} que começou em {}? Toca na casa.	Where is {} that started on {} now? Tap the square.
+Os atalhos não foram criados: {}	The shortcuts were not created: {}
+Os dois lados	Both sides
+Ouro	Gold
+Outra vez	Again
+Ouvir	Listen
 PGN copiado para a área de transferência.	PGN copied to the clipboard.
+Parecido com o Gambito do Rei, mas com o cavalo já em c3 a proteger e4. É um dos gambitos mais jogados online.\n\nSe as pretas comem em f4, e5 ataca o cavalo, e ele não tem boa casa: tem de voltar para g8.\n\nTens o centro e várias peças à frente; a seguir, d4 e Bxf4. A resposta certa das pretas era d5 no terceiro lance, a lutar pelo centro.	Like the King's Gambit, but with the knight already on c3 protecting e4. It is one of the most played gambits online.\n\nIf Black takes on f4, e5 hits the knight and it has no good square: it must go back to g8.\n\nYou have the centre and a big lead in development; d4 and Bxf4 come next. Black's right answer was d5 on move three, fighting for the centre.
+Pares	Pairs
+Partida anterior	Previous game
 Partida carregada: {} lances. A avaliar…	Game loaded: {} moves. Reviewing…
 Partida contra {}	Game against {}
+Partida de {} lances.	A {}-move game.
+Partida equilibrada: as duas cores jogaram com precisão parecida.	A balanced game: both sides played with similar accuracy.
+Partida importada.	Game imported.
 Partida pronta.	Game ready.
-Partida {} de {}	Game {} of {}
-Perfil e jogos do chess.com	chess.com profile and games
+Partida seguinte	Next game
+Partidas jogadas no Gambito	Games played in Gambito
+Pasta de instalação	Install folder
 Peão avançado	Advanced pawn
 Peça desprotegida	Hanging piece
+Peça pendurada	Hanging Piece
 Peça presa	Trapped piece
+Peças	Pieces
 Peças desprotegidas	Hanging pieces
-Podes repetir qualquer lição ou continuar com os puzzles.	You can repeat any lesson or keep going with the puzzles.
-Por fazer	To do
+Pista (−10 s)	Hint (−10 s)
+Podes fechar esta janela.	You can close this window.
 Posição atualizada.	Position updated.
 Posição carregada do FEN.	Position loaded from the FEN.
 Posição editada.	Position edited.
 Posição lida do print. Se houver peças mal lidas, corrige-as com o editor.	Position read from the screenshot. If any pieces were misread, fix them with the editor.
+A afinar: posição {} de {}	Refining: position {} of {}
+Posição {} de {}	Position {} of {}
+Poucas peças, muita precisão	Few pieces, great precision
 Praticar	Practise
-Precisão no chess.com: brancas {}% · pretas {}%	Accuracy on chess.com: White {}% · Black {}%
+Precisão	Accuracy
+Precisão no site	Accuracy on the site
+Prepara o golpe final	Set up the final blow
+Prepara-te…	Get ready…
 Pretas	Black
 Pretas ganham	Black wins
-Pretas · precisão	Black · accuracy
+Pretas jogam e dão mate	Black to play and mate
 Princípios da abertura	Opening principles
 Procura primeiro os xeques. Para cada xeque, vê se o rei tem para onde fugir, se alguém pode tapar a linha ou comer a peça que dá xeque. Se nada disso for possível, é mate.\n\nNo exemplo, Dg7# é mate: a dama está protegida pelo rei e tira todas as casas ao rei preto.	Look at the checks first. For each check, see whether the king can run, whether something can block the line or take the checking piece. If none of that is possible, it is mate.\n\nIn the example, Qg7# is mate: the queen is protected by the king and takes every square from the black king.
 Procurar	Search
+Procurar agora	Check now
+Procurar atualizações automaticamente	Check for updates automatically
+Procurar…	Browse…
+Profunda	Deep
+Profundidade	Depth
+Progresso geral	Overall progress
+Progresso, puzzles, lições, peças aprendidas e definições.	Progress, puzzles, lessons, learned pieces and settings.
 Promoção	Promotion
+Pronto	Ready
 Protege {} que estava ameaçada.	It protects {}, which was under attack.
 Protege {} que estava ameaçado.	It protects {}, which was under attack.
-Prática da lição · {}	Lesson practice · {}
-Próxima lição · {}	Next lesson · {}
+Prática	Practice
+Próxima lição	Next lesson
+Próxima lição: {}	Next lesson: {}
 Próximo puzzle	Next puzzle
 Puzzle do dia	Daily puzzle
-Puzzle {} do Lichess · rating {}	Lichess puzzle {} · rating {}
-Puzzles do Lichess ao teu nível. Cada um tem um lance certo: encontra-o.	Lichess puzzles at your level. Each one has a right move: find it.
-Puzzles resolvidos	Puzzles solved
+Puzzle do dia resolvido. Volta amanhã para o próximo!	Puzzle of the day solved. Come back tomorrow for the next one!
+Puzzle {} do Lichess, rating {}	Lichess puzzle {}, rating {}
+Puzzles do Lichess por tema, com dicas e a solução explicada.	Lichess puzzles by theme, with hints and the solution explained.
+Puzzles misturados, ao teu nível e sem saberes o tema.	Mixed puzzles at your level, without knowing the theme.
+Põe as peças onde quiseres e analisa daí.	Set up any position and analyse it.
+Quem dá xeque?	Who Gives Check?
+Queres ver a análise?	Want to see the review?
 Raio X	X-ray attack
-Rating de puzzles	Puzzle rating
-Rating {} · ainda por resolver hoje.	Rating {} · not solved yet today.
-Rating {} · hoje não saiu.	Rating {} · missed today.
-Rating {} · resolvido hoje.	Rating {} · solved today.
+Rating {}	Rating {}
+Recolhe o ouro a tempo	Take the gold in time
+Recolher  (Espaço)	Cash out  (Space)
+Recolhido a {}x	Cashed out at {}x
 Recomeçar	Restart
+Recorde anterior: {}	Previous best: {}
+Recorde: {}	Record: {}
+Rei afogado: quem joga não tem lances e não está em xeque.	Stalemate: the side to move has no moves and is not in check.
 Rei e dama contra rei	King and queen against king
 Rei e peão: a oposição	King and pawn: the opposition
 Rei e torre contra rei	King and rook against king
 Rei exposto	Exposed king
-Resolve puzzles para veres aqui a evolução do teu rating.	Solve puzzles to see your rating change here.
+Remove a aplicação, as engines e os atalhos de {}.	Removes the app, the engines and the shortcuts from {}.
+Repete os saltos do cavalo	Repeat the knight's jumps
+Reproduzir	Play through
 Resolve {} puzzles deste tema, sem erros nem dicas.	Solve {} puzzles on this theme, with no mistakes or hints.
+Resolver	Solve
 Resolver agora	Solve now
-Resolvido hoje. Amanhã há outro.	Solved today. There's another one tomorrow.
 Resolvido!	Solved!
 Resolvido, com ajuda	Solved, with help
 Resolvido, com erros	Solved, with mistakes
+Responde no painel	Answer in the panel
+Respondes a d4 com e5, logo no primeiro lance. Não é uma abertura sólida, mas tem uma armadilha em que muita gente cai.\n\nA dama sai para e7, dá xeque em b4 e come em b2. Agora as brancas têm de jogar Cc3.\n\nSe, em vez disso, atacam a dama com Bc3, o teu bispo crava-o em b4. Depois das trocas em c3, a dama dá mate em c1. Se as brancas conhecem a armadilha, ficam melhor: usa-o em partidas rápidas.	You answer d4 with e5 on the very first move. It is not a solid opening, but it has a trap many people fall into.\n\nThe queen comes out to e7, checks on b4 and takes on b2. Now White has to play Nc3.\n\nIf White attacks the queen with Bc3 instead, your bishop pins it from b4. After the trades on c3, the queen mates on c1. If White knows the trap, White is better: use it in fast games.
 Resposta inválida: {}	Invalid response: {}
+Rever	Go over it
+Rever a lição	Go over the lesson
+Revê a linha e tenta outra vez.	Go over the line and try again.
 Revê a solução em baixo e tenta outro.	Look over the solution below and try another.
-Revê as tuas partidas do chess.com ou de um PGN, lance a lance.	Go through your chess.com games or a PGN, move by move.
+Revê as tuas partidas do chess.com, do Lichess ou de um PGN, lance a lance.	Go through your chess.com or Lichess games, or a PGN, move by move.
+Ronda {} de 10	Round {} of 10
+Ronda {} de 5	Round {} of 5
+Ronda {}: {} s	Round {}: {} s
 Roque	Castling
+Rota do cavalo	Knight Route
+Rápida	Fast
 Sacrifício	Sacrifice
+Salto {} de {}	Jump {} of {}
+Segue os lances de cabeça	Follow the moves in your head
+Seleciona as engines que queres descarregar e instalar.	Select the engines you want to download and install.
+Seleciona o idioma	Select your language
 Sem ajuda	No help
+Sem engine: tu moves as brancas e as pretas.	No engine: you move both White and Black.
 Sem imprecisões nem erros. Boa partida!	No inaccuracies or mistakes. Good game!
+Sem ligação ao Lichess ({}).	No connection to Lichess ({}).
 Sem ligação ao chess.com ({}).	No connection to chess.com ({}).
 Sem partidas de xadrez normal nesses meses.	No standard chess games in those months.
-Sem puzzle hoje.	No puzzle today.
 Sem sugestões para esta posição.	No suggestions for this position.
+Sobre o Gambito	About Gambito
 Solução	Solution
+Som das peças	Sound of the pieces
+Som e movimento	Sound and motion
+Sons	Sounds
+Stockfish nível {}	Stockfish level {}
+Subpromoção	Underpromotion
 Sugestão: {}  ({})	Suggestion: {}  ({})
 Sugestões	Suggestions
-Sugestões desligadas	Suggestions off
-Só aparecem partidas públicas e terminadas.	Only public, finished games are shown.
 Só o nome de utilizador sai do teu computador, e só quando carregas em Procurar.	Only the username leaves your computer, and only when you press Search.
+Sólida e de contra-ataque. Com e6 preparas d5, e o centro fica logo em disputa.\n\nSe as brancas avançam para e5, ataca a base da cadeia de peões com c5.\n\nO cavalo em c6 e a dama em b6 fazem pressão sobre d4. O ponto fraco é o bispo de c8, preso atrás do peão de e6: procura trocá-lo ou tirá-lo mais tarde.	Solid, and built to counter-attack. With e6 you prepare d5, and the centre is contested at once.\n\nIf White pushes to e5, attack the base of the pawn chain with c5.\n\nThe knight on c6 and the queen on b6 press on d4. The weak point is the c8 bishop, locked behind the e6 pawn: try to trade it or free it later.
+Tabuleiro	Board
+Tabuleiro e peças	Board and pieces
+Também aceita vários jogos por ficheiro, comentários, variantes e posições iniciais (FEN).	Also takes several games per file, comments, variations and starting positions (FEN).
 Também {}.	It also {}.
-Tema	Theme
+Temas	Themes
+Tens a versão mais recente.	You have the latest version.
 Tenta outra vez.	Try again.
+Tentar de novo	Try again
+Tentar outra vez	Try again
 Teoria	Book
+Toca na peça que dá xeque, o mais depressa possível. Cinco rondas; um erro conta 5 segundos.	Tap the piece giving check as fast as you can. Five rounds; a mistake counts as 5 seconds.
+Toca só nas casas que nenhuma peça preta ataca. Dois minutos, tabuleiro atrás de tabuleiro; três erros e acaba.	Tap only the squares no black piece attacks. Two minutes, board after board; three mistakes and it is over.
 Todas as lições concluídas	All lessons completed
-Todos	All
-Treina xadrez e compreende cada lance.	Train chess and understand every move.
-Treinar um tema	Train a theme
+Tradicionais	Traditional
+Trocar a vez	Switch the turn
+Três lances certos seguidos	Three right moves in a row
 Tu	You
 Táticas	Tactics
+Um gambito de paciência. As pretas dão o peão de b para abrir as colunas a e b na ala da dama.\n\nCom o bispo em a6, se as brancas jogam e4, trocas os bispos e o rei delas perde o roque.\n\nO bispo vai para g7, e as torres para a8 e b8. A pressão sobre os peões de a2 e b2 dura a partida toda, até no final.	A gambit of patience. Black gives up the b-pawn to open the a and b files on the queenside.\n\nWith the bishop on a6, if White plays e4 you trade bishops and the white king loses the right to castle.\n\nThe bishop goes to g7, and the rooks to a8 and b8. The pressure on the a2 and b2 pawns lasts the whole game, even in the endgame.
 Um lance	One move
 Um peão que chega à última fila vira dama (ou outra peça). Às vezes vale tudo, até sacrificar uma peça, para o fazer passar. Conta os tempos: quem chega primeiro?	A pawn that reaches the last rank becomes a queen (or another piece). Sometimes anything goes, even giving up a piece, to get it through. Count the moves: who gets there first?
-Um puzzle novo por dia, ao teu nível, para treinares o cálculo tático.	A new puzzle every day, at your level, to train your tactical calculation.
+Um só lance e acabou	One move and it's over
+Uma arma contra a Defesa Siciliana. Em vez das linhas longas, abres o centro com d4 e ofereces um peão com c3.\n\nO cavalo recupera em c3 e ficas com as colunas c e d abertas para as torres.\n\nO plano é simples e sempre o mesmo: bispo em c4, roque, dama em e2 e torre em d1, a fazer pressão na coluna d.	A weapon against the Sicilian Defence. Instead of the long lines, you open the centre with d4 and offer a pawn with c3.\n\nThe knight takes back on c3 and you get the c and d files open for your rooks.\n\nThe plan is simple and always the same: bishop on c4, castle, queen on e2 and rook on d1, pressing on the d-file.
+Uma dama em cada cor	One queen on each colour
+Uma dama em cada cor, sem nenhuma atacar outra (linha, coluna ou diagonal). Resolve o máximo de grelhas em três minutos.	One queen in each colour, none attacking another (row, column or diagonal). Solve as many grids as you can in three minutes.
+Uma defesa moderna: ofereces o centro às brancas para o bombardeares a seguir.\n\nTrocas o cavalo em c3 e as brancas ficam com um centro grande, mas que precisa de ser defendido.\n\nO bispo em g7 já ataca d4. O peão em c5 e o cavalo em c6 juntam-se a seguir. Se o centro branco cair, estás melhor.	A modern defence: you hand White the centre in order to bombard it next.\n\nYou trade the knight on c3 and White has a big centre, but one that needs defending.\n\nThe bishop on g7 already attacks d4. The pawn on c5 and the knight on c6 join in next. If the white centre falls, you are better.
 Uma peça ataca duas ao mesmo tempo. O adversário só consegue salvar uma, e tu ganhas a outra. O cavalo é o rei dos garfos, porque salta e ataca em todas as direções, mas qualquer peça pode dar um, até um peão.\n\nNo exemplo, Cc7+ dá xeque ao rei e ataca a torre: o rei tem de sair e a torre cai.	One piece attacks two at once. Your opponent can only save one, and you win the other. The knight is the king of forks because it jumps and attacks in every direction, but any piece can fork, even a pawn.\n\nIn the example, Nc7+ checks the king and attacks the rook: the king has to move and the rook falls.
 Uma peça do adversário tem uma tarefa: defender uma casa ou outra peça. Obriga-a a sair (com um xeque, uma captura ou uma oferta) e o que ela guardava fica desprotegido.	An enemy piece has a job: guarding a square or another piece. Force it away (with a check, a capture or an offer) and what it was guarding is left undefended.
 Uma peça fica presa porque, se sair, deixa exposta uma peça mais valiosa atrás dela. Se atrás está o rei, a peça cravada nem pode mexer-se (cravada absoluta).\n\nNo exemplo, o bispo crava o cavalo ao rei: o cavalo não sai de c6. A seguir, ataca a peça cravada com outra, porque ela não foge.	A piece is stuck because moving would expose a more valuable piece behind it. If the king is behind it, the pinned piece can't move at all (an absolute pin).\n\nIn the example, the bishop pins the knight to the king: the knight can't leave c6. Next, attack the pinned piece with another one, because it can't run away.
+Uma vez por dia, no GitHub. Só é enviado o pedido da versão mais recente.	Once a day, on GitHub. Only the request for the latest version is sent.
 Usa as setas ← → para percorrer a partida e vê a Análise.	Use the ← → arrows to step through the game and open the review.
+Utilizador não encontrado no Lichess.	User not found on Lichess.
 Utilizador não encontrado no chess.com.	User not found on chess.com.
 V	W
 Vantagem	Advantage
 Vantagem decisiva	Crushing
-Ver lições	See lessons
-Ver o exemplo	Show the example
+Vejo cada lance com a engine que escolheste.	I look at every move with the engine you chose.
+Venceste o {} com Elo {}.	You beat {} at Elo {}.
+Ver a análise	See the review
 Ver outra vez	See it again
 Ver solução	Show solution
+Ver todas	See all
+Verde	Green
+Versão copiada.	Version copied.
+Versão {}	Version {}
 Vez das brancas	White to move
 Vez das pretas	Black to move
 Vez de:	To move:
+Vira duas cartas de cada vez e encontra todos os pares antes de acabarem os lances.	Turn over two cards at a time and find every pair before your moves run out.
 Virar o tabuleiro (F)	Flip the board (F)
+Visão	Vision
+Volta à partida para veres a análise dela.	Go back to the game to see its review.
 Voltar	Back
+Voltar aos jogos	Back to the games
 Voltar à lição	Back to the lesson
 Voltar à partida	Back to the game
+Volume	Volume
+Vê na análise onde a partida mudou.	See in the review where the game turned.
+Vê o cavalo saltar e repete o mesmo caminho, pela mesma ordem.	Watch the knight jump, then repeat the same path in the same order.
+Vê três lances à frente	See three moves ahead
+Vê até {} lances à frente. Quanto mais fundo, mais certa é a nota de cada lance, e mais tempo demora.	Looks up to {} moves ahead. The deeper it goes, the more accurate each rating is, and the longer it takes.
+Xeque	Check
 Xeque duplo	Double check
+Xeque-mate	Checkmate
+Xeque-mate!	Checkmate!
 Xeque-mate. Ganham as brancas.	Checkmate. White wins.
 Xeque-mate. Ganham as pretas.	Checkmate. Black wins.
 Xeque-mate. Ganhaste!	Checkmate. You won!
 Xeque-mate. Perdeste.	Checkmate. You lost.
 Zugzwang	Zugzwang
+a dama branca	the white queen
+a dama preta	the black queen
+a meio	in progress
+a torre branca	the white rook
+a torre preta	the black rook
 abandono	abandonment
 afogamento	stalemate
 ameaça {}	threatens {}
 ataca {} ao mesmo tempo (um garfo)	attacks {} at the same time (a fork)
+caiu {}x	crashed {}x
 captura {}	captures {}
 captura {} sem risco	captures {} safely
-coluna 1: brancas · coluna 2: pretas	column 1: White · column 2: Black
-depois do primeiro puzzle	after the first puzzle
+casas seguras	safe squares
+certos	correct
+chess.com e Lichess, pelo nome de utilizador	chess.com and Lichess, by user name
+cola um print ou um PGN	pastes a screenshot or a PGN
+com as brancas	as White
+com as pretas	as Black
 desenvolve {}	develops {}
 desistência	resignation
 dá xeque	gives check
 dá xeque-mate	gives checkmate
 empate por acordo	agreement
+grelhas	grids
 há peões na primeira ou na última fila	there are pawns on the first or last rank
-imagem	image
 lance ilegal	illegal move
 lance ilegal ou ilegível no lance {} ({})	illegal or unreadable move at move {} ({})
+lições concluídas	lessons completed
 material insuficiente	insufficient material
+mates	mates
 melhor série	best streak
 melhor: {}	best: {}
+nível	level
+nível {}	level {}
+o bispo branco	the white bishop
+o bispo preto	the black bishop
+o cavalo branco	the white knight
+o cavalo preto	the black knight
+o peão branco	the white pawn
+o peão preto	the black pawn
+o rei branco	the white king
+o rei preto	the black king
 o teu rating	your rating
 ocupa o centro	takes the centre
-ponto de partida	starting point
+ouro	gold
 por {}	by {}
 posição inicial inválida: {}	invalid starting position: {}
+profundidade máxima	maximum depth
+profundidade {}	depth {}
 promove-se a dama	promotes to a queen
+puzzles resolvidos	puzzles solved
 põe o rei em segurança e ativa a torre	puts the king in safety and brings the rook into play
 rating	rating
+rating de puzzles	puzzle rating
 regra dos 50 lances	the 50-move rule
 repetição	repetition
 resolvidos	solved
+ronda	round
 seguidos	in a row
 tem de haver exatamente um rei de cada cor	there must be exactly one king of each colour
 tempo	timeout
@@ -343,322 +683,28 @@ tira-se de um ataque	gets out of an attack
 um dos reis está em xeque de forma impossível	one of the kings is in an impossible check
 utilizador	username
 xeque-mate	checkmate
-{} (melhor era {})	{} (best was {})
+{} ({})	{} ({})
+{} casas mudaram	{} squares changed
+{} de {} com recorde	{} of {} with a record
+{} de {} escolhidas · {} MB. Podes juntar outras mais tarde.	{} of {} selected · {} MB. You can add others later.
+{} de {} lições concluídas	{} of {} lessons completed
+{} de {} puzzles resolvidos	{} of {} puzzles solved
+{} jogaram com mais precisão ({}% contra {}%).	{} played more accurately ({}% against {}%).
+{} jogos curtos de visão, memória e cálculo.	{} short games for vision, memory and calculation.
 {} lances	{} moves
 {} lances · {}	{} moves · {}
-{} lições de táticas, mates, finais e aberturas, cada uma com prática.	{} lessons on tactics, mates, endgames and openings, each with practice.
 {} melhora a posição das peças.	{} improves the position of the pieces.
-{} nos últimos {} puzzles	{} over the last {} puzzles
+{} partidas	{} games
+{} partidas carregadas do {}.	{} games loaded from {}.
+{} partidas neste ficheiro	{} games in this file
+{} puzzles	{} puzzles
+{} puzzles certos seguidos!	{} puzzles right in a row!
+{}, lição {} de {}	{}, lesson {} of {}
+{}, profundidade {}	{}, depth {}
+Às cegas	Blindfold
 É claramente a melhor: a segunda opção perde {} peões de vantagem.	It is clearly the best: the second choice gives up {} pawns of advantage.
 É um sacrifício de material que compensa pela posição que fica.	It gives up material, and the position it leaves makes up for it.
 É uma cravada ao contrário: a peça mais valiosa está à frente. Quando ela foge do ataque, a peça de trás fica à mercê.\n\nNo exemplo, Tb1+ dá xeque ao rei. O rei tem de sair da coluna b e a torre come a dama em b8.	It is a pin the other way round: the more valuable piece is in front. When it runs from the attack, the piece behind is left hanging.\n\nIn the example, Rb1+ checks the king. The king has to leave the b-file and the rook takes the queen on b8.
-Ótima	Great
-✓ Avaliação concluída.	✓ Review complete.
-A análise aparece aqui no fim da partida, com a precisão e os lances a rever.	The review shows up here when the game ends, with the accuracy and the moves to look at.
-A análise aparece no fim da partida. Também a podes pedir já.	The review shows up when the game ends. You can also ask for it now.
-A força ajusta-se no próprio painel de sugestões.	The strength is set in the suggestions panel itself.
-A ver o lance {} de {}  (End = voltar ao fim)	Viewing move {} of {}  (End = back to the end)
-Abre uma partida terminada: o Gambito avalia cada lance e mostra onde a partida mudou.	Open a finished game: Gambito rates every move and shows where the game turned.
-Abrir partida	Open game
-Agora jogam as brancas.	White to move now.
-Agora jogam as pretas.	Black to move now.
-Análise	Review
-Carregar mais antigas	Load older games
-Cola o texto, arrasta um ficheiro .pgn para a janela, ou abre-o.	Paste the text, drag a .pgn file onto the window, or open it.
-Continuar	Continue
-Contra a engine, ao Elo que quiseres, com as melhores jogadas explicadas.	Against the engine, at any Elo you like, with the best moves explained.
-Copiar FEN	Copy FEN
-Copiar PGN	Copy PGN
-De 1000 a 2600.	From 1000 to 2600.
-Dica:	Tip:
-Editor	Editor
-Encontra o lance que ganha.	Find the winning move.
-Engine	Engine
-Engine das sugestões e da análise	Engine for suggestions and reviews
-Engines	Engines
-Escreve o teu nome de utilizador do chess.com para veres as tuas partidas.	Type your chess.com username to see your games.
-FEN copiado para a área de transferência.	FEN copied to the clipboard.
-Fim da partida (End)	End of the game (End)
-Força (Elo)	Strength (Elo)
-Geral	General
-Imagem ou PGN	Image or PGN
-Importar	Import
-Início da partida (Home)	Start of the game (Home)
-Jogar de brancas	Play as White
-Jogar de pretas	Play as Black
-Jogar os dois lados	Play both sides
-Jogar os dois lados, sem engine	Play both sides, no engine
-Lance anterior (←)	Previous move (←)
-Lance seguinte (→)	Next move (→)
-Lê a ideia, vê o exemplo no tabuleiro e pratica com puzzles ou contra a engine.	Read the idea, see the example on the board and practise with puzzles or against the engine.
-Mais puzzles	More puzzles
-Melhor era {}.	{} was better.
-Na primeira vez, segue a do Windows.	The first time, it follows Windows.
-Não dá para trocar a vez: o rei de quem acabou de jogar ficaria em xeque.	Can't switch the turn: the king of the side that just moved would be in check.
-Não instaladas: {}. Volta a correr o instalador para as juntar.	Not installed: {}. Run the installer again to add them.
-Os dois lados	Both sides
-PGN de qualquer site	PGN from any site
-PUZZLE DO DIA	DAILY PUZZLE
-PUZZLE DO DIA · RATING {}	DAILY PUZZLE · RATING {}
-PUZZLE DO DIA · RATING {} · RESOLVIDO	DAILY PUZZLE · RATING {} · SOLVED
-Partida anterior	Previous game
-Partida seguinte	Next game
-Partidas do chess.com	chess.com games
-Reproduzir	Play through
-Sem engine: tu moves as brancas e as pretas.	No engine: you move both White and Black.
-Também aceita vários jogos por ficheiro, comentários, variantes e posições iniciais (FEN).	Also takes several games per file, comments, variations and starting positions (FEN).
-Trocar de quem é a vez (brancas / pretas)	Switch whose turn it is (White / Black)
-Um puzzle novo por dia, escolhido para o teu nível.	A new puzzle every day, picked for your level.
-cola um print ou um PGN	pastes a screenshot or a PGN
-com as brancas	as White
-com as pretas	as Black
-lições	lessons
-puzzles resolvidos	puzzles solved
-rating de puzzles	puzzle rating
-{} de {} lições concluídas	{} of {} lessons completed
-{} de {} lições concluídas · próxima: {}	{} of {} lessons completed · next: {}
-{} lições curtas de táticas, mates, finais e aberturas.	{} short lessons on tactics, mates, endgames and openings.
-A cancelar…	Cancelling…
-A instalar o Gambito	Installing Gambito
-A verificar…	Checking…
-Abrir o Gambito	Open Gambito
-Alterar	Change
-Ao instalar, aceitas a licença GPL-3.0.	By installing, you accept the GPL-3.0 licence.
-Apagar também os meus dados	Also delete my data
-As engines vêm das páginas oficiais de cada uma e são verificadas antes de instaladas.	The engines come from their official pages and are checked before they are installed.
-Atalho no ambiente de trabalho	Desktop shortcut
-Cancelado.	Cancelled.
-Cancelar	Cancel
-Desinstalar	Uninstall
-Desinstalar o Gambito	Uninstall Gambito
-Escolhe uma pasta válida.	Choose a valid folder.
-Falhou	Failed
-Fecha o Gambito antes de desinstalar.	Close Gambito before uninstalling.
-Fechar	Close
-Fica só na tua conta, sem pedir permissões de administrador.	Just for your account, no administrator rights needed.
-Instalada	Installed
-Instalado em {}.	Installed in {}.
-Instalar	Install
-Instalar o Gambito	Install Gambito
-Joga, sugere e avalia: o Gambito precisa dela.	It plays, suggests and reviews: Gambito needs it.
-Licença	Licence
-Não consegui copiar o Gambito para esta pasta. Se estiver aberto, fecha-o e tenta de novo.	Could not copy Gambito to this folder. If it is open, close it and try again.
-Não consegui descarregar: {}. Volta a correr o instalador para as juntar.	Could not download: {}. Run the installer again to add them.
-O Gambito está pronto	Gambito is ready
-O Gambito foi removido	Gambito was removed
-O ficheiro descarregado não é o esperado (SHA-256 diferente).	The downloaded file is not the expected one (different SHA-256).
-Os atalhos não foram criados: {}	The shortcuts were not created: {}
-Pasta	Folder
-Podes fechar esta janela.	You can close this window.
-Progresso, puzzles, lições, peças aprendidas e definições.	Progress, puzzles, lessons, learned pieces and settings.
-Puzzles, lições, jogos contra engines e a avaliação das tuas partidas, com cada lance explicado.	Puzzles, lessons, games against engines and reviews of your games, with every move explained.
-Remove a aplicação, as engines e os atalhos de {}.	Removes the app, the engines and the shortcuts from {}.
-Sem o Stockfish o Gambito não joga nem sugere lances. Vê a ligação à internet.	Without Stockfish, Gambito can't play or suggest moves. Check the internet connection.
-Tentar de novo	Try again
-Treina, joga e analisa xadrez.	Train, play and analyse chess.
-Ver licença	View licence
-Versão {}	Version {}
-instalada	installed
-obrigatória	required
-{} MB a descarregar	{} MB to download
-{} de {} MB	{} of {} MB
-À espera	Waiting
-A descarga falhou. Vê a ligação à internet.	The download failed. Check the internet connection.
-A instalar agora	Installing now
-A instalar o Gambito e as engines…	Installing Gambito and the engines…
-A instalar…	Installing…
-A terminar…	Finishing…
-A transferir…  {}%	Downloading…  {}%
-A transferir… ({} MB de {} MB)	Downloading… ({} MB of {} MB)
-Adversário extra, de {} · {}	Extra opponent, by {} · {}
-Criar atalho no ambiente de trabalho	Create a desktop shortcut
-Em espera	Waiting
-Escolhe o idioma do instalador e do Gambito.	Choose the language of the installer and of Gambito.
-Escolhe onde instalar o Gambito e as opções de atalho.	Choose where to install Gambito and the shortcut options.
-Escolher engines de xadrez	Choose chess engines
-Gambito (Aplicação)	Gambito (App)
-Gambito — Instalador	Gambito — Installer
-Idioma	Language
-Iniciar o Gambito	Start Gambito
-Instalado	Installed
-Instalação concluída	Installation complete
-O Gambito foi instalado com sucesso no teu computador.	Gambito was installed successfully on your computer.
-Obrigatória: joga, sugere lances e avalia.	Required: plays, suggests moves and reviews games.
-Pasta de instalação	Install folder
-Progresso geral	Overall progress
-Seleciona as engines que queres descarregar e instalar.	Select the engines you want to download and install.
-Seleciona o idioma	Select your language
-{} de {} escolhidas · {} MB. Podes juntar outras mais tarde.	{} of {} selected · {} MB. You can add others later.
-Procurar…	Browse…
-A partida terminou.	The game is over.
-Já não há peças para dar xeque-mate.	There are not enough pieces left to checkmate.
-Partida de {} lances.	A {}-move game.
-Partida importada.	Game imported.
-Rei afogado: quem joga não tem lances e não está em xeque.	Stalemate: the side to move has no moves and is not in check.
-Venceste o {} com Elo {}.	You beat {} at Elo {}.
-Ver a análise	See the review
-Vê na análise onde a partida mudou.	See in the review where the game turned.
-Posição {} de {}	Position {} of {}
-A atualização falhou: {}	The update failed: {}
-A descarregar… {}%	Downloading… {}%
-A procurar…	Checking…
-A reiniciar…	Restarting…
-Atualizar para {}	Update to {}
-Atualizações	Updates
-Descarrega a versão nova, fecha o Gambito e volta a abri-lo já atualizado.	Downloads the new version, closes Gambito and opens it again, updated.
-Há uma versão nova do Gambito: {}. Carrega em "Atualizar" no menu.	A new version of Gambito is out: {}. Press "Update" in the menu.
-Há uma versão nova: usa o botão Atualizar no menu.	A new version is out: use the Update button in the menu.
-Não consegui ver se há versão nova.	Could not check for a new version.
-Procurar agora	Check now
-Procurar atualizações automaticamente	Check for updates automatically
-Tens a versão mais recente.	You have the latest version.
-Uma vez por dia, no GitHub. Só é enviado o pedido da versão mais recente.	Once a day, on GitHub. Only the request for the latest version is sent.
-Jogos	Games
-Jogos curtos para treinar a visão do tabuleiro, a memória e o cálculo.	Short games to train board vision, memory and calculation.
-Memória de peões	Pawn Recall
-Memoriza onde estão os peões e toca em todas as casas onde estavam.	Memorise where the pawns stand, then tap every square they were on.
-Rota do cavalo	Knight Route
-Vê o cavalo saltar e repete o mesmo caminho, pela mesma ordem.	Watch the knight jump, then repeat the same path in the same order.
-Às cegas	Blindfold
-As peças desaparecem: segue os lances de cabeça e responde à pergunta.	The pieces disappear: follow the moves in your head and answer the question.
-Quem dá xeque?	Who Gives Check?
-Toca na peça que dá xeque, o mais depressa possível. Cinco rondas; um erro conta 5 segundos.	Tap the piece giving check as fast as you can. Five rounds; a mistake counts as 5 seconds.
-Mates contra o relógio	Mate Sprint
-Faz o máximo de xeque-mates em dois minutos, do mate em 1 ao mate em 3. Três erros e acaba.	Deliver as many checkmates as you can in two minutes, from mate in 1 to mate in 3. Three mistakes and it is over.
-O que mudou?	What Changed?
-Estuda o tabuleiro, carrega em Pronto e toca em todas as casas que mudaram.	Study the board, press Ready, then tap every square that changed.
-Legal ou ilegal?	Legal or Illegal?
-Diz se o lance da seta é legal ou ilegal, antes que o tempo acabe.	Say whether the arrow's move is legal or illegal before time runs out.
-Peça pendurada	Hanging Piece
-O multiplicador sobe até alguém deixar uma peça pendurada. Recolhe o ouro antes que ela caia, ou voltas aos 100.	The multiplier climbs until someone leaves a piece hanging. Cash out your gold before it falls, or you go back to 100.
-Casas seguras	Safe Squares
-Toca só nas casas que nenhuma peça preta ataca. Dois minutos, tabuleiro atrás de tabuleiro; três erros e acaba.	Tap only the squares no black piece attacks. Two minutes, board after board; three mistakes and it is over.
-Damas por cores	Colour Queens
-Uma dama em cada cor, sem nenhuma atacar outra (linha, coluna ou diagonal). Resolve o máximo de grelhas em três minutos.	One queen in each colour, none attacking another (row, column or diagonal). Solve as many grids as you can in three minutes.
-Pares	Pairs
-Vira duas cartas de cada vez e encontra todos os pares antes de acabarem os lances.	Turn over two cards at a time and find every pair before your moves run out.
-Ainda sem recorde	No record yet
-Análise pronta: precisão {}% das brancas e {}% das pretas.	Review ready: White's accuracy {}%, Black's {}%.
-Anónimo	Anonymous
-As tuas partidas online	Your online games
-Brancas jogam e dão mate	White to play and mate
-Caiu! A peça pendurada foi capturada.	Crash! The hanging piece was taken.
-Casa vazia	Empty square
-Certo!	Correct!
-Encontra os {} peões	Find the {} pawns
-Era ilegal	It was illegal
-Era legal	It was legal
-Escreve o teu nome de utilizador do Lichess para veres as tuas partidas.	Type your Lichess username to see your games.
-Estuda a posição	Study the position
-Estuda o tabuleiro	Study the board
-Faltam {} casas seguras neste tabuleiro.	{} safe squares left on this board.
-Fim do jogo	Game over
-Ilegal  (F)	Illegal  (F)
-Jogam as brancas	White to move
-Jogam as pretas	Black to move
-Lances restantes: {}	Moves left: {}
-Legal  (J)	Legal  (J)
-Lição concluída: {}	Lesson complete: {}
-Memoriza!	Memorise!
-Nova melhor sequência: {} puzzles certos seguidos!	New best streak: {} puzzles right in a row!
-Novo recorde em {}: {}	New record in {}: {}
-Novo recorde!	New record!
-Não era isso	Not that
-Não é mate	Not mate
-O Lichess pediu para esperar. Tenta daqui a um minuto.	Lichess asked us to wait. Try again in a minute.
-O Lichess respondeu com o erro {}.	Lichess answered with error {}.
-O que está agora em {}?	What is on {} now?
-Observa o caminho	Watch the path
-Onde está agora {} que começou em {}? Toca na casa.	Where is {} that started on {} now? Tap the square.
-o peão branco	the white pawn
-o cavalo branco	the white knight
-o bispo branco	the white bishop
-a torre branca	the white rook
-a dama branca	the white queen
-o rei branco	the white king
-o peão preto	the black pawn
-o cavalo preto	the black knight
-o bispo preto	the black bishop
-a torre preta	the black rook
-a dama preta	the black queen
-o rei preto	the black king
-Outra vez	Again
-Pista (−10 s)	Hint (−10 s)
-Prepara-te…	Get ready…
-Pretas jogam e dão mate	Black to play and mate
-Pronto	Ready
-Puzzle do dia resolvido. Volta amanhã para o próximo!	Puzzle of the day solved. Come back tomorrow for the next one!
-Recolher  (Espaço)	Cash out  (Space)
-Recolhido a {}x	Cashed out at {}x
-Recorde: {}	Record: {}
-Responde no painel	Answer in the panel
-Ronda {} de 10	Round {} of 10
-Ronda {} de 5	Round {} of 5
-Ronda {}: {} s	Round {}: {} s
-Sair	Leave
-Salto {} de {}	Jump {} of {}
-Sem ligação ao Lichess ({}).	No connection to Lichess ({}).
-Stockfish nível {}	Stockfish level {}
-Utilizador não encontrado no Lichess.	User not found on Lichess.
-Voltar aos jogos	Back to the games
-Xeque-mate!	Checkmate!
-caiu {}x	crashed {}x
-casas seguras	safe squares
-certos	correct
-grelhas	grids
-mates	mates
-nível	level
-nível {}	level {}
-ouro	gold
-ronda	round
-{} casas mudaram	{} squares changed
-{} partidas carregadas do {}.	{} games loaded from {}.
-{} puzzles certos seguidos!	{} puzzles right in a row!
-Encontra o peão	Find the pawn
-1 casa mudou	1 square changed
-A partida virou no lance {}: {}{}.	The game turned on move {}: {}{}.
-As brancas	White
-As pretas	Black
-As partidas que acabares contra a engine ficam aqui, para as reveres.	Games you finish against the engine are kept here, to review them.
-Desistir	Resign
-Desististe	You resigned
-Elo estimado nesta partida	Estimated Elo in this game
-Lances, capturas, xeques, fim da partida e respostas certas ou erradas.	Moves, captures, checks, game end, and right or wrong answers.
-Ouvir	Listen
-Partida equilibrada: as duas cores jogaram com precisão parecida.	A balanced game: both sides played with similar accuracy.
-Partidas jogadas no Gambito	Games played in Gambito
-Precisão no site: brancas {}% · pretas {}%	Accuracy on the site: White {}% · Black {}%
-Revê as tuas partidas do chess.com, do Lichess ou de um PGN, lance a lance.	Go through your chess.com or Lichess games, or a PGN, move by move.
-Sons	Sounds
-Subpromoção	Underpromotion
-{} jogaram com mais precisão ({}% contra {}%).	{} played more accurately ({}% against {}%).
-{} jogos curtos de visão, memória e cálculo.	{} short games for vision, memory and calculation.
-Verde	Green
-Castanho	Brown
-Azul	Blue
-Dourado	Gold
-Cinzento	Grey
-Sobre o Gambito	About Gambito
-Gratuito, sem anúncios, sem conta e de código aberto (GPL-3.0).	Free, no ads, no account, and open source (GPL-3.0).
-Copiar versão	Copy version
-Versão copiada.	Version copied.
-Animações	Animations
-Movimento suave nos ecrãs, botões e peças. Desliga para reduzir o movimento.	Smooth motion on screens, buttons and pieces. Turn it off to reduce motion.
-Tabuleiro	Board
-Peças	Pieces
-Tabuleiro e peças	Board and pieces
-Som e movimento	Sound and motion
-Volume	Volume
-Som das peças	Sound of the pieces
-Clássico	Classic
-Nogueira	Walnut
-Ónix e ouro	Onyx and gold
-Mármore	Marble
 Ónix	Onyx
-Gambito	Gambito
-Madeira	Wood
-Ouro	Gold
-Tradicionais	Traditional
-Madeira seca	Dry wood
-Madeira maciça	Solid wood
-Feltro	Felt
+Ónix e ouro	Onyx and gold
+Ótima	Great

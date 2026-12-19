@@ -61,7 +61,7 @@ fn tokens(text: &str) -> Vec<String> {
 pub fn parse_games(text: &str) -> Vec<Game> {
     let (mut games, mut cur, mut movetext) = (vec![], Game::default(), String::new());
     let (mut in_moves, mut in_brace, mut depth) = (false, false, 0usize);
-    let mut finish = |games: &mut Vec<Game>, cur: &mut Game, movetext: &mut String| {
+    let finish = |games: &mut Vec<Game>, cur: &mut Game, movetext: &mut String| {
         cur.moves = tokens(movetext);
         movetext.clear();
         let g = std::mem::take(cur);

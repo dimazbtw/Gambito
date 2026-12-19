@@ -12,16 +12,19 @@ lessons, play engines at any strength, and see where your games were won or lost
   in plain words.
 - **Game review** after every game: accuracy, a chart of the evaluation with the big moments marked, each move rated
   from brilliant to blunder, an estimated rating for the game, accuracy in the opening, middlegame and endgame, and a
-  short summary of where the game turned. Games you play against the engine are kept to review later.
-- **Puzzles**: about 10,000 puzzles picked around your rating, with hints, solutions and a filter by theme.
-- **Lessons**: 17 short lessons on tactics, mates, endgames and openings, each with examples and practice.
+  short summary of where the game turned. You choose the engine that reviews and how deep it looks; reviewed games are
+  kept and open at once the next time. Try other moves at any point: step back and you are in the game again.
+- **Puzzles**: about 10,000 puzzles picked around your rating: one new each day, a random mix, or by type (mates,
+  winning material, phases of the game), with hints and the solution explained.
+- **Lessons**: 43 short lessons on a path: tactics, mates, endgames, openings, the popular gambits (Queen's, King's,
+  Alien, Stafford...) and the main defences, each with examples and practice.
 - **Games**: 11 short games for board vision and memory: recall the pawns, follow a knight's route, play blindfold,
   spot the check, a mate sprint, spot what changed, legal or illegal, a hanging-piece cash-out, safe squares, colour
   queens and pairs.
 - **Import games** from your chess.com or Lichess profile, from any PGN, or from a **screenshot** of a board (just press `Ctrl+V`).
 - **7 engines** to choose from (Stockfish, Berserk, Obsidian, Koivisto, Alexandria, Caissa, Viridithas), plus any UCI engine.
-- **Feels like a real board**: pieces you pick up and put down, three kinds of wooden sounds with a volume, eight boards
-  (walnut, marble and onyx among them) and four piece sets to mix as you like, promotion to any piece, drawing arrows and
+- **Feels like a real board**: pieces you pick up and put down, three kinds of wooden sounds with a volume, twelve boards
+  (walnut, marble, ice and lava among them) and four piece sets to mix as you like, promotion to any piece, drawing arrows and
   squares with the right mouse button, and short, smooth animations you can turn off (they also follow Windows' own
   setting).
 - **English and Portuguese**, light on your PC, and it updates itself.

@@ -50,8 +50,7 @@ tag such as `v1.0.0` to also publish the Release with the installer.
   (estimates, may need tuning per engine).
 - Suggestions: below the top of the strength slider the depth follows it (2 to 12) for short lines that are easy to
   follow. At the top (2600) there is no cap: `go infinite`, with the lines sent again at each finished depth, until
-  the position changes, the suggestions are turned off or no board is on screen. Game review searches each position
-  to depth 16. Engines that offer them get half the CPU cores (`Threads`) and 64 MB of `Hash`.
+  the position changes, the suggestions are turned off or no board is on screen. Engines that offer them get half the CPU cores (`Threads`) and 64 MB of `Hash`.
 - The explanations come from simple rules about the board (checks, captures, threats, discovered attacks, pieces
   saved); they don't detect pins or long-term plans.
 - The "brilliant" rating is a heuristic (a good move that sacrifices material), not chess.com's.
@@ -65,8 +64,9 @@ tag such as `v1.0.0` to also publish the Release with the installer.
 - The chess.com search sends one request at a time, 2 months the first time and 3 more for each "Load older games",
   to respect the API limits. Variants (Chess960, etc.) are skipped.
 - Diagnostic mode (to check the interface without touching the screen): `GAMBITO_SHOT=file.png` saves a picture of
-  the window and quits; `GAMBITO_PGN=file.pgn`, `GAMBITO_TAB=0..5` (0 Play, 1 Analyse, 2 Game review, 3 Puzzles,
-  4 Learn, 5 Home), `GAMBITO_LESSON=n` (with `GAMBITO_PRACTICE=1` the practice starts) and `GAMBITO_SIZE=1280x820`
+  the window and quits; `GAMBITO_PGN=file.pgn`, `GAMBITO_TAB=0..9` (0 Play, 1 Analyse, 2 Game review, 3 Puzzles,
+  4 Learn, 5 Home, 6 Games, 9 Settings), `GAMBITO_VIEW=n` (a state of that screen: a way in of Analyse, a puzzle, a lesson
+  on the path, a section of Settings, a menu of the board), `GAMBITO_LESSON=n` (with `GAMBITO_PRACTICE=1` the practice starts) and `GAMBITO_SIZE=1280x820`
   choose what to show; `GAMBITO_PANEL=0..2` (Moves, Suggestions, Review) and `GAMBITO_HINT_ELO=1000..2600` set the
   board panel and the suggestions' strength; `GAMBITO_GAME=0..10` opens a mini-game, and with `GAMBITO_GAMEBOT=1` a
   test player answers right every 0.35 s and prints the score to stderr; `GAMBITO_CC="lichess:name"` (or `chesscom:name`) searches a user's games on start; `GAMBITO_MARKS="e2e4:0 d5:2"` draws
@@ -83,28 +83,29 @@ tag such as `v1.0.0` to also publish the Release with the installer.
   plays uses 1 thread and 16 MB (`Engine::new`), and the ones for suggestions and reviews use up to 4 threads and
   64 MB (`Engine::heavy`). All run at BELOW_NORMAL priority, so the interface always comes first. The suggestions'
   engine starts only when a board is on screen (`App::board_on_screen`), and its uncapped search pauses during a
-  review. A review searches each position for at most 0.6 s (0.35 s for the rating of a single move).
+  review.
   Nothing animates forever, so an idle window draws nothing (0% CPU). `GAMBITO_PERF=1` prints, every second, the
   frames, the time of our drawing code and who asked for each repaint (by file:line), plus the startup timings.
-- **Motion** (`src/motion.rs`): the rules in one place, from published standards (Emil Kowalski's animation notes,
-  Material motion). Short (mostly under 300 ms) and ease-out; things that move across the screen (the menu highlight,
-  the panel tabs) glide with an ease-in-out (`glide`); buttons shrink to 97% while pressed; a glow opens under a
-  king in check; confetti only for a win or a record; a skeleton pulses while online games load; the toast slides in
-  250 ms and leaves in 180 ms, with no bounce. What is done tens or hundreds of times a day is not decorated: a
-  screen's entrance (cards rising 40 ms apart, numbers counting, bars filling) plays only the first time it is opened
-  in a session (`App::page_age`), hovering a card changes colour only, and stepping through a game with the keyboard
-  has no slide. Settings -> Animations (default: Windows' "Show animations") turns it all to instant.
-  Every frame costs a lot of CPU in this app, so nothing animates forever and a game picks its repaint rate by what
-  moves (`Run::repaint_gap`: every frame for a flash or a flip, 20-30 a second for a counter or a reveal, 10 a second
-  while it waits for a tap).
+- **Screens**: `src/screens.rs` (the side menu, Home, the board with its panel, Analyse), `src/learn.rs` (the path, a
+  lesson, the puzzle types and the puzzle panel), `src/games.rs` and `src/settings.rs`. They share `panel_head`,
+  `panel_parts`, `over_card` and `list_row`. The design they follow was approved as an HTML prototype first.
+- **Start-up**: the openings and the puzzles are read on two threads while the window is being made; pictures
+  (`src/art.rs`) are decoded the first time they are drawn.
+- **Motion** (`src/motion.rs`): short (mostly under 300 ms) and ease-out; things that move across the screen glide with
+  an ease-in-out (`glide`). On the board only what happened moves: the pieces, the red halo of a check and the king
+  falling at mate, with no particles, shakes or flashes. The mascot makes one small gesture when its pose changes
+  (`App::mascot`; the horse and the wizard each keep their own, or they would restart each other for ever) and then
+  stays still. Confetti only for a win or a record. Settings -> Animations (default: Windows' "Show animations") turns it
+  all to instant. Every frame costs a lot of CPU in this app, so nothing animates forever and a game picks its repaint
+  rate by what moves (`Run::repaint_gap`).
 - **Pieces in the games** slide like on the main board (`Slide`: the same length and curve, with the move's sound; a captured piece fades out underneath):
   Mate Sprint (my move and the reply), Hanging Piece, and Knight Route (the knight glides between hops). Pawn Recall's
   pawns pop in one after another, fade out when the time is up and pop back when found, inside a gold border round
   the lit window that glides to the next level's window. New positions in Who Gives Check? and Legal or Illegal?
   fade in. `GAMBITO_SLOWMO=10` makes pieces ten times slower on every board, to look at them frame by
   frame.
-- **Game art**: each of the 11 games has a picture (`assets/art/game_<key>.webp`, shown on its card and in its panel),
-  made by the author like the other art. `card_play.webp` is the Play card of the home screen.
+- **Art** (`assets/art/*.webp`): `g-*` the games, `l-*` the chapters, `s-*` the sections of Settings, `m-*` the horse and
+  `p-*` the wizard (one picture per pose, with its effects in `*-fx`).
 - **Looks** (`src/skin.rs`): boards (`BOARDS`: flat colours, or a 1280 x 1280 WebP of the whole board), piece sets
   (`SETS`) and the themes that bundle a board, a set and a sound pack (`THEMES`). `draw_board`, `draw_piece`,
   `draw_arrow` and the rest are shared by the main board and the mini-games, so a new look works everywhere.
@@ -112,16 +113,17 @@ tag such as `v1.0.0` to also publish the Release with the installer.
     a material (`Mat`) fills them in. A new material is one line in `SETS`.
   - The piece textures are made at the exact size they are drawn (`fit_pieces`), so edges are sharp at any window size and
     screen scale; they are made again 0.15 s after a resize ends. Mipmaps keep them smooth where they are drawn small.
-  - The textures come from `scripts/make-boards.py` (Python with numpy, scipy and Pillow; only to make them again).
+  - The textures come from `scripts/make-boards.py` and `scripts/make-theme-boards.py` (Python with numpy, scipy and Pillow; only to make them again).
   - `GAMBITO_LOOK="5 1 1"` (board, pieces, sounds) picks a look without touching `settings.json`.
 - **The hand** (`App::press`, `App::release`, `Anim`): the board answers on the press, not on the release. The piece grows
   12% and casts a shadow, the square under it gets a ring, and it settles in 0.1 s when let go; where it can't go, it
   slides back. A piece that moves by itself slides for 0.15 to 0.23 s, longer the further it goes; king and rook castle
   together; a pawn becomes the new piece when it lands. At checkmate the king falls, and the result card waits 1.25 s for
   it. `GAMBITO_MOUSE="3.0:d:e2 3.3:m:e4 3.6:u:e4"` moves the mouse over the board by itself (d/u left button down/up, r/t
-  right button down/up, m move, n right arrow key), to check all this without touching the screen.
+  right button down/up, m move, n / b right / left arrow key; `3.0:d:950,600` is a point of the window instead of a square), to check all this without touching the screen.
 - **Arrows** (`skin::draw_arrow`): they start 0.36 of a square from the centre, so the piece stays clear, and are one mesh
-  with its own soft edge (egui only smooths convex shapes), so a see-through colour is even all over.
+  with its own soft edge (egui only smooths convex shapes), so a see-through colour is even all over. A knight's
+  arrow is always L-shaped.
 - **Sounds** (`src/sound.rs`): made in code when first played, in three packs (`PACKS`): struck wood as a few damped tones
   plus a short contact noise, and a wooden bar for results and answers. A dry move is heard for about 20 ms. One thread
   plays them through Windows' `waveOut`, up to five at a time, and closes the sound device after 8 quiet seconds (an open
@@ -129,10 +131,17 @@ tag such as `v1.0.0` to also publish the Release with the installer.
   pitch slightly from one to the next.
 - **Settings** kept in `settings.json` (`i18n::setting` / `i18n::save_setting`): language, opponent strength,
   suggestion strength, suggestions on/off, sounds on/off, sound pack (`sounds`), `volume`, board (`theme`, an index into
-  `BOARDS`) and pieces (`pieces`).
+  `BOARDS`), pieces (`pieces`), and the engine (`review_engine`, by name) and depth (`review_depth`) of the reviews.
 - Games played against the engine (or both sides) are added to `%APPDATA%\Gambito\games.pgn` when they end or when
   the player resigns, and listed on the Analyse page.
-- The review: each position is searched to depth 16 for at most 0.6 s; the report adds an estimated rating per side
+- **Reviews** (`engine::Reviewer`): several engine processes with one thread each share the positions of the game, which
+  is several times faster over a whole game than one process with many threads. Each position gets a quick look
+  first (depth 14, two lines), so a review shows within seconds, and then a deep one with a single line, with a time
+  limit per position; the review on screen gets more exact as those arrive and is only saved at the end. The depths are `engine::LEVELS` (12, 16,
+  20, 24). The evaluations are kept in `%APPDATA%\Gambito\reviews\<hash of the game>.txt`, so a game seen before opens
+  at once; "Review again" does it with the engine and depth chosen now. A move that isn't the one played opens a line of its
+  own (`App::branch`) with the game kept aside, and stepping back to where it began returns to it (`App::back_to_main`).
+- The report adds an estimated rating per side
   (`est_elo`, a fixed curve on the accuracy), accuracy per phase (`phase_of`: the first 10 moves, then little
   material = endgame) and the move where the winning chances dropped the most.
 - To ship another engine: a line in `engine::known()` (`src/engine.rs`) with its address, SHA-256 and size, and the

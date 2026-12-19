@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const NO_WINDOW: u32 = 0x0800_0000;
-const ART_W: f32 = 340.0;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode { Install, Uninstall }
@@ -317,11 +316,11 @@ const INK: Color32 = Color32::from_rgb(28, 20, 4);
 const CARD_BG: Color32 = CARD;
 const CARD_LINE: Color32 = LINE;
 const DIV: Color32 = LINE;
-const ROW_LINE: Color32 = Color32::from_rgb(34, 34, 39);
-const OUT_BG: Color32 = Color32::from_rgb(22, 22, 26);
-const OUT_HOV: Color32 = Color32::from_rgb(34, 34, 39);
-const OUT_LINE: Color32 = Color32::from_rgb(58, 58, 64);
-const TRACK: Color32 = Color32::from_rgb(38, 38, 43);
+const ROW_LINE: Color32 = Color32::from_rgb(51, 49, 45);
+const OUT_BG: Color32 = Color32::from_rgb(43, 41, 38);
+const OUT_HOV: Color32 = Color32::from_rgb(51, 49, 45);
+const OUT_LINE: Color32 = Color32::from_rgb(69, 66, 62);
+const TRACK: Color32 = Color32::from_rgb(58, 56, 53);
 const HILITE: Color32 = GOLD_BG;
 const FAIL: Color32 = Color32::from_rgb(240, 110, 90);
 
@@ -381,7 +380,7 @@ enum Look { Accent, Outline, OutlineAcc }
 
 /// A button of the design, at a fixed place.
 fn button(ui: &mut egui::Ui, r: Rect, id: &str, label: &str, left: Option<Gl>, right: Option<Gl>, look: Look) -> bool {
-    let resp = ui.interact(r, egui::Id::new(("setup_btn", id)), Sense::click());
+    let resp = ui.interact(r, egui::Id::unique(("setup_btn", id)), Sense::click());
     let p = ui.painter();
     let hot = resp.hovered();
     match look {
@@ -493,18 +492,18 @@ impl Setup {
         let bar = Rect::from_min_size(o, Vec2::new(W, 36.0));
         let close = Rect::from_min_size(Pos2::new(bar.right() - 46.0, bar.top()), Vec2::new(46.0, 35.0));
         let min = close.translate(Vec2::new(-46.0, 0.0));
-        if ui.interact(Rect::from_min_max(bar.min, Pos2::new(min.left(), bar.bottom())), egui::Id::new("drag_bar"), Sense::drag()).drag_started() {
+        if ui.interact(Rect::from_min_max(bar.min, Pos2::new(min.left(), bar.bottom())), egui::Id::unique("drag_bar"), Sense::drag()).drag_started() {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
         let p = ui.painter();
-        p.line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, Color32::from_rgb(34, 34, 39)));
+        p.line_segment([bar.left_bottom(), bar.right_bottom()], Stroke::new(1.0, Color32::from_rgb(51, 49, 45)));
         p.image(self.logo.id(), Rect::from_min_size(o + Vec2::new(22.0, 6.0), Vec2::new(21.0, 24.0)), logo_full_uv(), Color32::WHITE);
         p.text(o + Vec2::new(54.0, 18.0), egui::Align2::LEFT_CENTER, tl("Gambito — Instalador"), inter(14.0), TXT2);
-        let m = ui.interact(min, egui::Id::new("min"), Sense::click());
-        if m.hovered() { p.rect_filled(min, 0.0, Color32::from_rgb(30, 30, 34)); }
+        let m = ui.interact(min, egui::Id::unique("min"), Sense::click());
+        if m.hovered() { p.rect_filled(min, 0.0, Color32::from_rgb(51, 49, 45)); }
         p.line_segment([min.center() - Vec2::new(6.0, 0.0), min.center() + Vec2::new(6.0, 0.0)], Stroke::new(1.4, TXT));
         if m.clicked() { ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true)); }
-        let c = ui.interact(close, egui::Id::new("close"), Sense::click());
+        let c = ui.interact(close, egui::Id::unique("close"), Sense::click());
         if c.hovered() { p.rect_filled(close, 0.0, Color32::from_rgb(196, 43, 28)); }
         ico(p, Ico::Cross, close.center(), 15.0, TXT);
         if c.clicked() { ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close); }
@@ -536,9 +535,9 @@ impl Setup {
         glyph(&p, Gl::Globe, o + Vec2::new(51.0, 311.0), 22.0, ACC);
         p.text(o + Vec2::new(74.0, 311.0), egui::Align2::LEFT_CENTER, tl("Idioma"), f_med(16.0), TXT);
         let field = Rect::from_min_size(o + Vec2::new(40.0, 335.0), Vec2::new(348.0, 42.0));
-        let resp = ui.interact(field, egui::Id::new("lang_field"), Sense::click());
+        let resp = ui.interact(field, egui::Id::unique("lang_field"), Sense::click());
         p.rect_filled(field, 8.0, CARD_BG);
-        p.rect_stroke(field, 8.0, Stroke::new(1.0, if resp.hovered() || self.lang_open { Color32::from_rgb(84, 84, 92) } else { Color32::from_rgb(52, 52, 58) }), egui::StrokeKind::Inside);
+        p.rect_stroke(field, 8.0, Stroke::new(1.0, if resp.hovered() || self.lang_open { Color32::from_rgb(84, 84, 92) } else { Color32::from_rgb(69, 66, 62) }), egui::StrokeKind::Inside);
         let name = |i: usize| if i == 0 { "Português (Portugal)" } else { "English" };
         let cur = crate::i18n::lang();
         flag(&p, cur, Rect::from_min_size(field.min + Vec2::new(16.0, 11.5), Vec2::new(28.0, 19.0)));
@@ -557,11 +556,11 @@ impl Setup {
         // the menu, on top of the rest
         if self.lang_open {
             let menu = Rect::from_min_size(field.left_bottom() + Vec2::new(0.0, 4.0), Vec2::new(field.width(), 84.0));
-            p.rect_filled(menu, 8.0, Color32::from_rgb(28, 28, 32));
-            p.rect_stroke(menu, 8.0, Stroke::new(1.0, Color32::from_rgb(52, 52, 58)), egui::StrokeKind::Inside);
+            p.rect_filled(menu, 8.0, Color32::from_rgb(43, 41, 38));
+            p.rect_stroke(menu, 8.0, Stroke::new(1.0, Color32::from_rgb(69, 66, 62)), egui::StrokeKind::Inside);
             for (k, lang) in [1usize, 0].into_iter().enumerate() {
                 let r = Rect::from_min_size(menu.min + Vec2::new(4.0, 4.0 + k as f32 * 38.0), Vec2::new(menu.width() - 8.0, 38.0));
-                let it = ui.interact(r, egui::Id::new(("lang_item", lang)), Sense::click());
+                let it = ui.interact(r, egui::Id::unique(("lang_item", lang)), Sense::click());
                 if it.hovered() || lang == cur { p.rect_filled(r, 6.0, HILITE); }
                 flag(&p, lang, Rect::from_min_size(r.min + Vec2::new(12.0, 9.5), Vec2::new(28.0, 19.0)));
                 p.text(r.min + Vec2::new(52.0, 19.0), egui::Align2::LEFT_CENTER, name(lang), inter(15.0), TXT);
@@ -589,7 +588,7 @@ impl Setup {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
                     let p = ui.painter();
                     let locked = i == 0;
-                    if resp.hovered() && !locked { p.rect_filled(r, 0.0, Color32::from_rgb(26, 26, 30)); }
+                    if resp.hovered() && !locked { p.rect_filled(r, 0.0, Color32::from_rgb(43, 41, 38)); }
                     if i > 0 { p.line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, ROW_LINE)); }
                     checkbox(p, Pos2::new(r.left() + 22.0, r.center().y - 13.0), self.pick[i], !locked);
                     let k = &self.known[i];
@@ -597,7 +596,7 @@ impl Setup {
                     let desc = if locked { tl("Obrigatória: joga, sugere lances e avalia.").to_string() } else { tr!("Adversário extra, de {} · {}", k.by, k.license) };
                     p.text(Pos2::new(r.left() + 70.0, r.center().y + 11.0), egui::Align2::LEFT_CENTER, desc, inter(12.5), SUB);
                     let dx = r.right() - 108.0;
-                    p.line_segment([Pos2::new(dx, r.center().y - 15.0), Pos2::new(dx, r.center().y + 15.0)], Stroke::new(1.0, Color32::from_rgb(52, 52, 58)));
+                    p.line_segment([Pos2::new(dx, r.center().y - 15.0), Pos2::new(dx, r.center().y + 15.0)], Stroke::new(1.0, Color32::from_rgb(69, 66, 62)));
                     p.text(Pos2::new(r.right() - 22.0, r.center().y), egui::Align2::RIGHT_CENTER, format!("≈ {} MB", (k.kb as f32 / 1024.0).round()), inter(13.5), TXT2);
                     if resp.clicked() && !locked { self.pick[i] = !self.pick[i]; }
                 }
@@ -625,8 +624,8 @@ impl Setup {
         glyph(&p, Gl::Folder, o + Vec2::new(59.0, 335.0), 24.0, TXT);
         p.text(o + Vec2::new(84.0, 335.0), egui::Align2::LEFT_CENTER, tl("Pasta de instalação"), f_med(15.5), TXT);
         let field = Rect::from_min_max(o + Vec2::new(46.0, 362.0), o + Vec2::new(436.0, 402.0));
-        p.rect_filled(field, 7.0, Color32::from_rgb(14, 14, 16));
-        p.rect_stroke(field, 7.0, Stroke::new(1.0, Color32::from_rgb(58, 58, 64)), egui::StrokeKind::Inside);
+        p.rect_filled(field, 7.0, Color32::from_rgb(25, 24, 22));
+        p.rect_stroke(field, 7.0, Stroke::new(1.0, Color32::from_rgb(69, 66, 62)), egui::StrokeKind::Inside);
         ui.put(Rect::from_min_max(Pos2::new(field.left() + 14.0, field.center().y - 10.0), Pos2::new(field.right() - 10.0, field.center().y + 10.0)),
             egui::TextEdit::singleline(&mut self.dir).frame(egui::Frame::NONE).font(inter(14.0)).text_color(TXT).desired_width(field.width() - 24.0));
         if button(ui, Rect::from_min_max(o + Vec2::new(450.0, 362.0), o + Vec2::new(554.0, 402.0)), "browse", tl("Procurar…"), None, None, Look::OutlineAcc) {
@@ -636,7 +635,7 @@ impl Setup {
             }
         }
         let row = Rect::from_min_size(o + Vec2::new(46.0, 422.0), Vec2::new(400.0, 30.0));
-        let resp = ui.interact(row, egui::Id::new("desktop"), Sense::click());
+        let resp = ui.interact(row, egui::Id::unique("desktop"), Sense::click());
         checkbox(&p, Pos2::new(row.left(), row.top() + 2.0), self.desktop, true);
         p.text(Pos2::new(row.left() + 40.0, row.center().y), egui::Align2::LEFT_CENTER, tl("Criar atalho no ambiente de trabalho"), inter(15.5), TXT);
         if resp.clicked() { self.desktop = !self.desktop; }
@@ -772,7 +771,7 @@ impl Setup {
             let label = tl("Iniciar o Gambito");
             let tw = p.layout_no_wrap(label.to_string(), inter(17.0), TXT).size().x;
             let row = Rect::from_center_size(o + Vec2::new(W / 2.0, 440.0), Vec2::new(26.0 + 16.0 + tw, 30.0));
-            let resp = ui.interact(row, egui::Id::new("launch"), Sense::click());
+            let resp = ui.interact(row, egui::Id::unique("launch"), Sense::click());
             checkbox(&p, Pos2::new(row.left(), row.top() + 2.0), self.launch, true);
             p.text(Pos2::new(row.left() + 42.0, row.center().y), egui::Align2::LEFT_CENTER, label, inter(17.0), TXT);
             if resp.clicked() { self.launch = !self.launch; }
@@ -802,7 +801,7 @@ impl Setup {
         let card = Rect::from_min_size(o + Vec2::new(24.0, 268.0 + h), Vec2::new(552.0, 84.0));
         p.rect_filled(card, 10.0, CARD_BG);
         p.rect_stroke(card, 10.0, Stroke::new(1.0, CARD_LINE), egui::StrokeKind::Inside);
-        let resp = ui.interact(card, egui::Id::new("data"), Sense::click());
+        let resp = ui.interact(card, egui::Id::unique("data"), Sense::click());
         checkbox(&p, Pos2::new(card.left() + 22.0, card.center().y - 13.0), self.data, true);
         p.text(Pos2::new(card.left() + 62.0, card.center().y - 11.0), egui::Align2::LEFT_CENTER, tl("Apagar também os meus dados"), f_med(15.5), TXT);
         p.text(Pos2::new(card.left() + 62.0, card.center().y + 12.0), egui::Align2::LEFT_CENTER, tl("Progresso, puzzles, lições, peças aprendidas e definições."), inter(13.0), DIM);
@@ -864,7 +863,7 @@ impl eframe::App for Setup {
             _ => self.done_page(ui, o),
         }
         self.title_bar(ui, o);
-        ui.painter().rect_stroke(full, 0.0, Stroke::new(1.0, Color32::from_rgb(34, 34, 39)), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(full, 0.0, Stroke::new(1.0, Color32::from_rgb(51, 49, 45)), egui::StrokeKind::Inside);
         self.dev_shot(&ctx);
     }
 }

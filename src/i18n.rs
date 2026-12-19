@@ -147,6 +147,11 @@ mod tests {
         texts.extend((0..crate::skin::SET_COUNT).map(|k| crate::skin::set_name(k).to_string()));
         texts.extend(crate::skin::THEMES.iter().map(|t| t.0.to_string()));
         texts.extend(crate::sound::PACKS.iter().map(|p| p.name.to_string()));
+        for (name, list) in crate::learn::TYPES { texts.push(name.into()); for t in list { texts.extend([t.1, t.2].map(String::from)); } }
+        texts.extend(crate::learn::CHAPTERS.iter().map(|c| c.0.to_string()));
+        for (name, list) in crate::games::GROUPS { texts.push(name.into()); texts.extend(list.iter().map(|g| g.1.to_string())); }
+        texts.extend(crate::settings::SECTIONS.iter().map(|s| s.1.to_string()).chain(crate::settings::DEMOS.iter().map(|d| d.0.to_string())));
+        texts.extend(crate::engine::LEVELS.iter().map(|l| l.0.to_string()));
         let mut missing: Vec<String> = texts.into_iter().filter(|s| !en.contains_key(s)).collect();
         missing.sort();
         missing.dedup();

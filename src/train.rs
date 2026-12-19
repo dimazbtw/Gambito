@@ -48,10 +48,6 @@ pub fn theme_name(t: &str) -> Option<&'static str> {
     }))
 }
 
-/// Themes offered in the filter of the Exercícios screen.
-pub const FILTERS: [&str; 15] = ["mateIn1", "mateIn2", "fork", "pin", "skewer", "discoveredAttack", "doubleCheck", "hangingPiece",
-    "deflection", "attraction", "sacrifice", "backRankMate", "promotion", "endgame", "opening"];
-
 // ---------- progress ----------
 
 pub struct Progress {
@@ -104,6 +100,7 @@ impl Progress {
     pub fn record(&mut self, puzzle_rating: u32, won: bool) -> f64 {
         let k = if self.solved + self.failed < 15 { 40.0 } else { 20.0 };
         let expected = 1.0 / (1.0 + 10f64.powf((puzzle_rating as f64 - self.rating) / 400.0));
+        if self.history.is_empty() { self.history.push(self.rating); } // where it all starts: the results are the steps
         let delta = k * (if won { 1.0 } else { 0.0 } - expected);
         self.rating = (self.rating + delta).clamp(400.0, 3000.0);
         if won {
@@ -142,7 +139,7 @@ impl Rng {
 
 /// A puzzle near `target` rating with the theme, not played before. The window widens until one is found.
 pub fn pick(puzzles: &[Puzzle], seen: &[String], theme: Option<&str>, target: f64, rng: &mut Rng) -> Option<usize> {
-    let fits = |p: &Puzzle| theme.map_or(true, |t| p.themes.iter().any(|x| x == t));
+    let fits = |p: &Puzzle| p.rating > 0 && theme.map_or(true, |t| p.themes.iter().any(|x| x == t));
     for (w, allow_seen) in [(100.0, false), (200.0, false), (400.0, false), (9999.0, false), (9999.0, true)] {
         let c: Vec<usize> = (0..puzzles.len())
             .filter(|&i| fits(&puzzles[i]) && (puzzles[i].rating as f64 - target).abs() <= w && (allow_seen || !seen.contains(&puzzles[i].id)))
@@ -165,6 +162,8 @@ pub enum Practice {
     Puzzles(&'static str, u32),
     /// Play this position against the engine until the goal.
     Endgame(&'static str, Goal),
+    /// Play an opening's moves (the last one is the player's); and how many of them are on the board at each step of the text.
+    Line(&'static str, &'static [usize]),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -194,7 +193,7 @@ pub const LESSONS: &[Lesson] = &[
         practice: Practice::Puzzles("pin", 1600) },
     Lesson { id: "skewer", group: "Táticas", title: "Espeto",
         text: "É uma cravada ao contrário: a peça mais valiosa está à frente. Quando ela foge do ataque, a peça de trás fica à mercê.\n\nNo exemplo, Tb1+ dá xeque ao rei. O rei tem de sair da coluna b e a torre come a dama em b8.",
-        example: Some(("1q6/8/8/1k6/8/8/8/4K2R w - - 0 1", &[("h1", "b1", 1), ("b1", "b8", 2)])),
+        example: Some(("1q6/8/8/1k6/8/8/4K3/7R w - - 0 1", &[("h1", "b1", 1), ("b1", "b8", 2)])),
         practice: Practice::Puzzles("skewer", 1700) },
     Lesson { id: "discoveredAttack", group: "Táticas", title: "Ataque descoberto",
         text: "Mexes uma peça e abres a linha de outra que estava atrás dela. Ficam duas ameaças num só lance: a da peça que se mexeu e a da que ficou a descoberto.\n\nNo exemplo, o bispo come a dama em a8 e, ao sair da coluna e, a torre dá xeque ao rei.",
@@ -216,7 +215,7 @@ pub const LESSONS: &[Lesson] = &[
         example: None, practice: Practice::Puzzles("attraction", 1900) },
     Lesson { id: "mateIn1", group: "Mates", title: "Mate em 1",
         text: "Procura primeiro os xeques. Para cada xeque, vê se o rei tem para onde fugir, se alguém pode tapar a linha ou comer a peça que dá xeque. Se nada disso for possível, é mate.\n\nNo exemplo, Dg7# é mate: a dama está protegida pelo rei e tira todas as casas ao rei preto.",
-        example: Some(("7k/8/6K1/8/8/8/8/6Q1 w - - 0 1", &[("g1", "g7", 1)])),
+        example: Some(("7k/2Q5/6K1/8/8/8/8/8 w - - 0 1", &[("c7", "g7", 1)])),
         practice: Practice::Puzzles("mateIn1", 1400) },
     Lesson { id: "backRankMate", group: "Mates", title: "Mate na última fila",
         text: "O rei rocado fica atrás dos seus peões. Se nenhuma peça guardar a última fila, uma torre ou a dama dá mate lá atrás. Para te defenderes, abre uma \"janela\" (h3 ou g3) ou mantém uma torre na primeira fila.\n\nNo exemplo, Ta8#.",
@@ -248,32 +247,140 @@ pub const LESSONS: &[Lesson] = &[
         text: "1. Ocupa o centro com peões (e4, d4).\n2. Desenvolve cavalos e bispos antes de mexer a dama.\n3. Faz o roque cedo para pôr o rei em segurança.\n4. Não mexas a mesma peça duas vezes sem razão.\n5. Liga as torres.\n\nDepois pratica com puzzles da abertura: armadilhas e táticas que aparecem logo nos primeiros lances.",
         example: Some(("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", &[("e2", "e4", 1), ("g1", "f3", 1), ("f1", "c4", 1), ("e1", "g1", 1)])),
         practice: Practice::Puzzles("opening", 1600) },
+    Lesson { id: "queensGambit", group: "Gambitos", title: "Gambito da Dama",
+        text: "Ofereces o peão de c4 para tirar o peão preto do centro. Quase não é um sacrifício: se as pretas o comerem, vais recuperá-lo com calma, e o centro fica teu.\n\nSe elas tentarem guardar o peão com b5, ataca a cadeia com a4 antes que ela fique firme.\n\nTrocados os peões, Df3 ataca a torre de a8 pela diagonal aberta, e as pretas perdem uma peça. É por isso que, neste gambito, o melhor é devolver o peão.",
+        example: None, practice: Practice::Line("d4 d5 c4 dxc4 e3 b5 a4 c6 axb5 cxb5 Qf3", &[3, 7, 11]) },
+    Lesson { id: "kingsGambit", group: "Gambitos", title: "Gambito do Rei",
+        text: "A abertura dos românticos do século XIX. Dás o peão de f para dominar o centro e abrir a coluna f contra o rei preto.\n\nO cavalo em f3 impede o xeque da dama em h4. Se as pretas seguram o peão com g5, ataca logo a cadeia com h4.\n\nO cavalo salta para e5, o bispo aponta a f7 e o centro é teu. Mas atenção: o teu rei também ficou sem um peão à frente, por isso desenvolve depressa.",
+        example: None, practice: Practice::Line("e4 e5 f4 exf4 Nf3 g5 h4 g4 Ne5 Nf6 Bc4 d5 exd5 Bd6 d4", &[3, 7, 15]) },
+    Lesson { id: "evansGambit", group: "Gambitos", title: "Gambito Evans",
+        text: "Na Abertura Italiana, b4 oferece um peão para afastar o bispo preto. O que ganhas é tempo: c3 ataca o bispo e prepara d4.\n\nCom c3 e d4, abres o centro enquanto o rei preto ainda está em e8.\n\nFaz o roque sem pressa de recuperar os peões. Db3, e5 e Ba3 são as ideias seguintes: todas apontam ao rei que ficou no meio.",
+        example: None, practice: Practice::Line("e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O", &[7, 11, 13]) },
+    Lesson { id: "scotchGambit", group: "Gambitos", title: "Gambito Escocês",
+        text: "Abres o centro com d4 e, em vez de recuperares o peão, desenvolves o bispo para c4. É um gambito seguro, bom para começar.\n\nSe o cavalo preto sai para f6, e5 ataca-o. A resposta certa das pretas é d5, a atacar o teu bispo ao mesmo tempo.\n\nO bispo vai para b5, crava o cavalo de c6, e o teu cavalo recupera o peão em d4. Ficas com jogo ativo e sem material a menos.",
+        example: None, practice: Practice::Line("e4 e5 Nf3 Nc6 d4 exd4 Bc4 Nf6 e5 d5 Bb5 Ne4 Nxd4", &[7, 9, 13]) },
+    Lesson { id: "danishGambit", group: "Gambitos", title: "Gambito Dinamarquês",
+        text: "Dois peões por desenvolvimento. Começas com d4 e, quando as pretas comem, ofereces outro com c3.\n\nDeixa-as comer e põe o bispo em c4, a olhar para f7.\n\nOs teus dois bispos apontam ao rei preto em diagonais abertas, e as pretas ainda não desenvolveram nada. A melhor defesa delas é devolver um peão com d5, para respirar.",
+        example: None, practice: Practice::Line("e4 e5 d4 exd4 c3 dxc3 Bc4 cxb2 Bxb2", &[5, 7, 9]) },
+    Lesson { id: "viennaGambit", group: "Gambitos", title: "Gambito Vienense",
+        text: "Parecido com o Gambito do Rei, mas com o cavalo já em c3 a proteger e4. É um dos gambitos mais jogados online.\n\nSe as pretas comem em f4, e5 ataca o cavalo, e ele não tem boa casa: tem de voltar para g8.\n\nTens o centro e várias peças à frente; a seguir, d4 e Bxf4. A resposta certa das pretas era d5 no terceiro lance, a lutar pelo centro.",
+        example: None, practice: Practice::Line("e4 e5 Nc3 Nf6 f4 exf4 e5 Ng8 Nf3", &[5, 7, 9]) },
+    Lesson { id: "smithMorra", group: "Gambitos", title: "Gambito Smith-Morra",
+        text: "Uma arma contra a Defesa Siciliana. Em vez das linhas longas, abres o centro com d4 e ofereces um peão com c3.\n\nO cavalo recupera em c3 e ficas com as colunas c e d abertas para as torres.\n\nO plano é simples e sempre o mesmo: bispo em c4, roque, dama em e2 e torre em d1, a fazer pressão na coluna d.",
+        example: None, practice: Practice::Line("e4 c5 d4 cxd4 c3 dxc3 Nxc3 Nc6 Nf3 d6 Bc4 e6 O-O Nf6 Qe2", &[5, 7, 15]) },
+    Lesson { id: "alienGambit", group: "Gambitos", title: "Alien Gambit",
+        text: "Nasceu na internet, contra a Defesa Caro-Kann. Em vez de trocares os cavalos, saltas para g5, a olhar para f7.\n\nQuando o peão de h6 te ataca, sacrificas o cavalo em f7. O rei preto tem de o comer e fica a descoberto no meio do tabuleiro.\n\nDepois, Cf3 ameaça logo um xeque em e5. Se as pretas cravam esse cavalo com Bg4, ele salta na mesma: dá xeque e ataca o bispo. Para a engine, as pretas estão melhor se se defenderem bem, mas em partidas rápidas é muito difícil.",
+        example: None, practice: Practice::Line("e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7 Nf3 Bg4 Ne5+", &[9, 11, 15]) },
+    Lesson { id: "friedLiver", group: "Gambitos", title: "Ataque Fígado Frito",
+        text: "Na Defesa dos Dois Cavalos, o cavalo em g5 e o bispo em c4 atacam juntos a casa f7. As pretas têm de jogar d5.\n\nSe elas recapturam em d5 com o cavalo, sacrificas o teu em f7, e o rei tem de sair.\n\nDf3+ dá xeque e ataca o cavalo de d5. O rei vai para e6 para o defender, e Cc3 junta mais um atacante. Com as pretas, evita tudo isto com Ca5 em vez de recapturar.",
+        example: None, practice: Practice::Line("e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3", &[7, 11, 15]) },
+    Lesson { id: "budapestGambit", group: "Gambitos", title: "Gambito Budapeste",
+        text: "Com as pretas, contra d4 e c4. Ofereces o peão de e5 e o cavalo salta para g4, para o recuperar.\n\nTodas as peças atacam e5: os dois cavalos e a dama em e7. O bispo dá xeque em b4 pelo caminho.\n\nE há uma armadilha famosa. Se as brancas comem o bispo com o peão de a3, o cavalo dá mate em d3: o peão de e2 está cravado pela dama e não o pode comer.",
+        example: None, practice: Practice::Line("d4 Nf6 c4 e5 dxe5 Ng4 Bf4 Nc6 Nf3 Bb4+ Nbd2 Qe7 a3 Ngxe5 axb4 Nd3#", &[4, 12, 16]) },
+    Lesson { id: "englundGambit", group: "Gambitos", title: "Gambito Englund",
+        text: "Respondes a d4 com e5, logo no primeiro lance. Não é uma abertura sólida, mas tem uma armadilha em que muita gente cai.\n\nA dama sai para e7, dá xeque em b4 e come em b2. Agora as brancas têm de jogar Cc3.\n\nSe, em vez disso, atacam a dama com Bc3, o teu bispo crava-o em b4. Depois das trocas em c3, a dama dá mate em c1. Se as brancas conhecem a armadilha, ficam melhor: usa-o em partidas rápidas.",
+        example: None, practice: Practice::Line("d4 e5 dxe5 Nc6 Nf3 Qe7 Bf4 Qb4+ Bd2 Qxb2 Bc3 Bb4 Qd2 Bxc3 Qxc3 Qc1#", &[2, 10, 16]) },
+    Lesson { id: "staffordGambit", group: "Gambitos", title: "Gambito Stafford",
+        text: "Na Defesa Russa, deixas o peão de e5 e ofereces a troca de cavalos. Em troca, as tuas peças saem muito depressa.\n\nO bispo em c5 e o cavalo em f6 apontam a f2, o ponto fraco das brancas.\n\nSe as brancas cravam o cavalo com Bg5, come em e4 na mesma! Quem leva a tua dama recebe mate com os dois bispos e o cavalo. Contra uma boa defesa ficas com um peão a menos, por isso usa-o em partidas rápidas.",
+        example: None, practice: Practice::Line("e4 e5 Nf3 Nf6 Nxe5 Nc6 Nxc6 dxc6 d3 Bc5 Bg5 Nxe4 Bxd8 Bxf2+ Ke2 Bg4#", &[6, 10, 16]) },
+    Lesson { id: "benkoGambit", group: "Gambitos", title: "Gambito Benko",
+        text: "Um gambito de paciência. As pretas dão o peão de b para abrir as colunas a e b na ala da dama.\n\nCom o bispo em a6, se as brancas jogam e4, trocas os bispos e o rei delas perde o roque.\n\nO bispo vai para g7, e as torres para a8 e b8. A pressão sobre os peões de a2 e b2 dura a partida toda, até no final.",
+        example: None, practice: Practice::Line("d4 Nf6 c4 c5 d5 b5 cxb5 a6 bxa6 Bxa6 Nc3 d6 e4 Bxf1 Kxf1 g6", &[6, 10, 16]) },
+    Lesson { id: "albinGambit", group: "Gambitos", title: "Contragambito Albin",
+        text: "A resposta agressiva ao Gambito da Dama: as pretas respondem a um gambito com outro.\n\nO peão de d4 crava-se no campo das brancas e incomoda o desenvolvimento delas. O lance natural, e3, é um erro.\n\nÉ a armadilha de Lasker: o peão chega a f2 com xeque e come em g1. Promove a cavalo, não a dama, porque o cavalo dá xeque!",
+        example: None, practice: Practice::Line("d4 d5 c4 e5 dxe5 d4 e3 Bb4+ Bd2 dxe3 Bxb4 exf2+ Ke2 fxg1=N+", &[4, 6, 14]) },
+    Lesson { id: "sicilian", group: "Defesas", title: "Defesa Siciliana",
+        text: "A resposta mais jogada a e4. Em vez de copiares o peão do centro, controlas d4 a partir do lado.\n\nQuando as brancas abrem com d4, trocas o teu peão de c por um peão central. Ficas com a coluna c aberta e dois peões no centro contra um.\n\nEsta é a variante Najdorf: a6 tira a casa b5 às peças brancas e prepara b5. Muitas vezes há roques opostos e ataques dos dois lados.",
+        example: None, practice: Practice::Line("e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6", &[2, 6, 10]) },
+    Lesson { id: "french", group: "Defesas", title: "Defesa Francesa",
+        text: "Sólida e de contra-ataque. Com e6 preparas d5, e o centro fica logo em disputa.\n\nSe as brancas avançam para e5, ataca a base da cadeia de peões com c5.\n\nO cavalo em c6 e a dama em b6 fazem pressão sobre d4. O ponto fraco é o bispo de c8, preso atrás do peão de e6: procura trocá-lo ou tirá-lo mais tarde.",
+        example: None, practice: Practice::Line("e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6", &[4, 6, 10]) },
+    Lesson { id: "caroKann", group: "Defesas", title: "Defesa Caro-Kann",
+        text: "Das defesas mais seguras contra e4. Com c6 apoias d5 sem prender o bispo de c8, ao contrário da Francesa.\n\nTrocas em e4 e o bispo sai logo para f5, a atacar o cavalo.\n\nSe as brancas avançam o peão de h, abre a casa h7 para o bispo com h6. Depois: cavalo em d7, o outro em f6, e6 e roque.",
+        example: None, practice: Practice::Line("e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6", &[4, 8, 12]) },
+    Lesson { id: "scandinavian", group: "Defesas", title: "Defesa Escandinava",
+        text: "A mais direta: atacas o peão de e4 logo no primeiro lance. Há pouca teoria para decorar.\n\nA dama recaptura e, quando o cavalo a ataca, vai para a5, onde está segura e crava o cavalo se o peão de d2 sair.\n\nCom c6 a dama ganha uma saída e o centro fica firme. O bispo de c8 sai para f5 ou g4 antes de jogares e6.",
+        example: None, practice: Practice::Line("e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6", &[2, 6, 10]) },
+    Lesson { id: "pirc", group: "Defesas", title: "Defesa Pirc",
+        text: "Deixas as brancas ocuparem o centro, para o atacares depois com as peças.\n\nO bispo vai para g7 e olha para o centro pela diagonal grande.\n\nCom o rei em segurança, rompe com e5 ou c5. Não esperes demasiado: sem esse contra-ataque, as brancas ficam com espaço a mais.",
+        example: None, practice: Practice::Line("e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7 Be2 O-O", &[4, 8, 10]) },
+    Lesson { id: "petrov", group: "Defesas", title: "Defesa Russa",
+        text: "Em vez de defenderes o peão de e5, atacas o de e4. Também se chama Petrov e é muito sólida.\n\nAtenção: não comas em e4 logo a seguir, porque De2 ganha material. Primeiro expulsa o cavalo com d6.\n\nSó depois recuperas o peão. Com d5 o teu cavalo fica firme no centro e a posição é simétrica e segura.",
+        example: None, practice: Practice::Line("e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5", &[4, 6, 10]) },
+    Lesson { id: "queensDeclined", group: "Defesas", title: "Gambito da Dama Recusado",
+        text: "A resposta clássica ao Gambito da Dama: não comes o peão, seguras o centro com e6.\n\nSe as brancas cravam o teu cavalo com Bg5, o bispo em e7 desfaz a cravada.\n\nFazes o roque e tens uma posição sem fraquezas. Depois, o cavalo vai para d7, e o avanço c5 liberta as tuas peças.",
+        example: None, practice: Practice::Line("d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O", &[4, 8, 10]) },
+    Lesson { id: "slav", group: "Defesas", title: "Defesa Eslava",
+        text: "Defendes d5 com o peão de c, para deixares a diagonal do bispo de c8 aberta.\n\nCom os cavalos cá fora, podes mesmo comer em c4 e ameaçar b5. Por isso as brancas costumam responder com a4.\n\nO bispo sai para f5 antes de jogares e6. É a grande vantagem da Eslava sobre o Gambito da Dama Recusado.",
+        example: None, practice: Practice::Line("d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5", &[4, 8, 10]) },
+    Lesson { id: "kingsIndian", group: "Defesas", title: "Defesa Índia do Rei",
+        text: "Contra d4, para quem gosta de atacar. Deixas as brancas fazerem um centro enorme e pões o bispo em g7.\n\nFazes o roque primeiro: o rei fica seguro antes de o centro abrir.\n\nAgora e5. Se as brancas fecham o centro com d5, o plano é avançar o peão de f e atacar o rei delas.",
+        example: None, practice: Practice::Line("d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5", &[6, 10, 12]) },
+    Lesson { id: "nimzoIndian", group: "Defesas", title: "Defesa Nimzo-Índia",
+        text: "Das mais respeitadas contra d4. O bispo crava o cavalo em b4 e impede as brancas de jogarem e4.\n\nFazes o roque e manténs a escolha: podes trocar em c3 e deixar às brancas peões dobrados.\n\nCom d5 e c5 atacas o centro pelos dois lados, com todas as peças a sair com facilidade.",
+        example: None, practice: Practice::Line("d4 Nf6 c4 e6 Nc3 Bb4 e3 O-O Bd3 d5 Nf3 c5", &[6, 8, 12]) },
+    Lesson { id: "grunfeld", group: "Defesas", title: "Defesa Grünfeld",
+        text: "Uma defesa moderna: ofereces o centro às brancas para o bombardeares a seguir.\n\nTrocas o cavalo em c3 e as brancas ficam com um centro grande, mas que precisa de ser defendido.\n\nO bispo em g7 já ataca d4. O peão em c5 e o cavalo em c6 juntam-se a seguir. Se o centro branco cair, estás melhor.",
+        example: None, practice: Practice::Line("d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5 e4 Nxc3 bxc3 Bg7", &[6, 10, 12]) },
+    Lesson { id: "dutch", group: "Defesas", title: "Defesa Holandesa",
+        text: "Contra d4, f5 controla a casa e4 e mostra logo a intenção: atacar na ala do rei.\n\nO cavalo em f6 e o peão em e6 seguram o centro. Cuidado com a diagonal de e8 a h5: o teu rei perdeu um peão de proteção.\n\nDepois do roque, a dama costuma ir para e8 e h5, e o ataque começa. É uma defesa ambiciosa e com mais risco.",
+        example: None, practice: Practice::Line("d4 f5 g3 Nf6 Bg2 e6 Nf3 Be7 O-O O-O", &[2, 6, 10]) },
 ];
 
-// ---------- screens: Exercícios, Aprender, Início ----------
-use crate::{card, dark_btn, dest, draw_icon, eval_pill, explain, gold_btn, med, numbered, semi, win_chart};
-use crate::{App, Class, Drill, Ico, Mark, Mode, PuzzleRun, Snapshot, AMBER, CREAM, GOLD, MUTED, POS};
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use shakmaty::{fen::Fen, san::SanPlus, uci::UciMove, CastlingMode, Chess, Color, Move, Position};
-
-const RED: Color32 = Color32::from_rgb(235, 107, 92);
+// ---------- how they are played (learn.rs draws it) ----------
+use crate::{dest, numbered, App, Class, Drill, Mark, Mode, PuzzleRun, Snapshot};
+use shakmaty::{fen::Fen, san::SanPlus, uci::UciMove, CastlingMode, Chess, Color, Move, Position, Square};
 
 fn parse_fen(f: &str) -> Option<Chess> {
     f.parse::<Fen>().ok()?.into_position(CastlingMode::Standard).ok()
 }
 
+/// The moves of an opening: position before, move, SAN.
+pub(crate) fn line(moves: &str) -> Vec<(Chess, Move, String)> {
+    let mut pos = Chess::default();
+    moves.split(' ').map_while(|s| {
+        let m = s.parse::<SanPlus>().ok()?.san.to_move(&pos).ok()?;
+        let after = pos.clone().play(m.clone()).ok()?;
+        Some((std::mem::replace(&mut pos, after), m, s.to_string()))
+    }).collect()
+}
+
+/// How many times a lesson is practised to be done.
+pub(crate) fn goal(l: usize) -> u32 { if matches!(LESSONS[l].practice, Practice::Puzzles(..)) { LESSON_PUZZLES } else { 1 } }
+
 fn uci_move(u: &str, pos: &Chess) -> Option<Move> {
     UciMove::from_ascii(u.as_bytes()).ok()?.to_move(pos).ok()
 }
 
-/// Theme names worth showing as tags (no "short", "advantage", ...).
-fn shown_themes(themes: &[String]) -> Vec<&'static str> {
+/// Themes worth showing as tags (no "short", "advantage", ...).
+pub(crate) fn shown_themes(themes: &[String]) -> Vec<&str> {
     const META: [&str; 8] = ["short", "long", "veryLong", "oneMove", "crushing", "advantage", "equality", "mate"];
-    themes.iter().filter(|t| !META.contains(&t.as_str())).filter_map(|t| theme_name(t)).collect()
+    themes.iter().map(String::as_str).filter(|t| !META.contains(t) && theme_name(t).is_some()).collect()
+}
+
+/// The position a puzzle asks about, after the opponent's move, and that move.
+pub(crate) fn puzzle_start(p: &Puzzle) -> (Chess, Option<(Square, Square)>) {
+    let start = parse_fen(&p.fen).unwrap_or_default();
+    match uci_move(&p.moves[0], &start).filter(|_| p.rating > 0) {
+        Some(m) => { let last = m.from().map(|f| (f, dest(&m))); (start.play(m).unwrap(), last) }
+        None => (start, None),
+    }
+}
+
+/// The moves of the solution, numbered.
+pub(crate) fn solution(p: &Puzzle) -> String {
+    let (start, _) = puzzle_start(p);
+    let mut pos = start.clone();
+    let sans: Vec<String> = p.moves.iter().skip((p.rating > 0) as usize).map_while(|u| {
+        let m = uci_move(u, &pos)?;
+        let after = pos.clone().play(m.clone()).ok()?;
+        Some(SanPlus::from_move(std::mem::replace(&mut pos, after), m).to_string())
+    }).collect();
+    numbered(&start, &sans)
 }
 
 /// Ratings mapped to 10..90 so the small chart can draw them.
-fn rating_series(h: &[f64]) -> Vec<f32> {
+pub(crate) fn rating_series(h: &[f64]) -> Vec<f32> {
     let (lo, hi) = h.iter().fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
     let span = (hi - lo).max(40.0);
     h.iter().map(|&x| (10.0 + 80.0 * (x - lo) / span) as f32).collect()
@@ -301,11 +408,12 @@ impl App {
 
     /// Keeps the game on the board aside before a puzzle or lesson takes it.
     fn enter_training(&mut self) {
+        if let Some((at, _)) = self.main { self.back_to_main(at); }
         if matches!(self.mode, Mode::Free) && self.snapshot.is_none() {
             self.snapshot = Some(Snapshot {
                 pos: self.pos.clone(), hist: std::mem::take(&mut self.hist), mvs: std::mem::take(&mut self.mvs),
-                quality: std::mem::take(&mut self.quality), view: self.view.take(), review: self.review.take(), me: self.me,
-                flipped: self.flipped, last: self.last, loaded: self.loaded.take(), both: self.both, game_idx: self.game_idx.take(),
+                quality: std::mem::take(&mut self.quality), view: self.view.take(), review: self.review.take().filter(|_| !self.reviewing), me: self.me,
+                flipped: self.flipped, last: self.last, loaded: self.loaded.take(), both: self.both, resigned: self.resigned, reviewing: false, game_idx: self.game_idx.take(),
             });
         }
         self.import = None;
@@ -351,6 +459,7 @@ impl App {
             None => { self.pos = Chess::default(); self.reset_history(); self.me = Color::White; self.flipped = false; self.last = None; }
         }
         self.after_move();
+        if self.loaded.is_some() { self.start_review(); }
     }
 
     fn run_mut(&mut self, f: impl FnOnce(&mut PuzzleRun)) {
@@ -361,17 +470,20 @@ impl App {
 
     pub(crate) fn start_puzzle(&mut self, idx: usize, lesson: Option<usize>, daily: bool) {
         let Some(pos) = parse_fen(&self.puzzles[idx].fen) else { return };
-        let me = !pos.turn(); // the first move of a puzzle is the opponent's
+        let line = self.puzzles[idx].rating == 0; // an opening: the last move is the player's
+        let me = if line && self.puzzles[idx].moves.len() % 2 == 1 { pos.turn() } else { !pos.turn() }; // the first move of a puzzle is the opponent's
         let id = self.puzzles[idx].id.clone();
-        let rated = !self.progress.seen.contains(&id);
-        let next_at = Some(self.time + 0.8);
+        let rated = !line && !self.progress.seen.contains(&id);
+        let next_at = (pos.turn() != me).then_some(self.time + 0.8);
         self.set_board(pos, me, Mode::Puzzle(PuzzleRun { idx, step: 0, checked: 0, failed: false, hinted: 0, done: false, delta: None, lesson, daily, rated, showing: false, next_at, undo_at: None }));
-        self.thinking = true;
+        self.thinking = next_at.is_some();
+        self.pz_hub = false;
         if rated { self.progress.seen.push(id); self.progress.save(); }
     }
 
     /// A new puzzle: the lesson's theme, or the filter of the Exercícios screen, near the player's rating.
     pub(crate) fn next_puzzle(&mut self, lesson: Option<usize>) {
+        if let Some(l) = lesson.filter(|&l| matches!(LESSONS[l].practice, Practice::Line(..))) { return self.start_practice(l); }
         let (theme, target) = match lesson.map(|l| &LESSONS[l].practice) {
             Some(Practice::Puzzles(t, max)) => (Some(*t), self.progress.rating.min(*max as f64 - 150.0)),
             _ => (self.pz_theme, self.progress.rating),
@@ -477,7 +589,7 @@ impl App {
             if let Some(l) = r.lesson {
                 let n = self.progress.lessons.entry(LESSONS[l].id.to_string()).or_insert(0);
                 *n += 1;
-                if *n == LESSON_PUZZLES { news = Some(tr!("Lição concluída: {}", tl(LESSONS[l].title))); }
+                if *n == goal(l) { news = Some(tr!("Lição concluída: {}", tl(LESSONS[l].title))); }
             }
         }
         self.progress.save();
@@ -485,7 +597,7 @@ impl App {
     }
 
     /// First press: the piece to move. Second: the whole move.
-    fn puzzle_hint(&mut self) {
+    pub(crate) fn puzzle_hint(&mut self) {
         if !self.can_move(self.view.is_none()) { return; }
         let (idx, step, hinted) = match &self.mode { Mode::Puzzle(r) => (r.idx, r.step, r.hinted), _ => return };
         let Some(mv) = self.puzzles[idx].moves.get(step).and_then(|u| uci_move(u, &self.pos)) else { return };
@@ -495,7 +607,7 @@ impl App {
         self.marks = vec![if hinted == 0 { Mark::Square(from, 1) } else { Mark::Arrow(from, dest(&mv), 1) }];
     }
 
-    fn puzzle_solution(&mut self) {
+    pub(crate) fn puzzle_solution(&mut self) {
         if !matches!(&self.mode, Mode::Puzzle(r) if !r.done && !r.showing) { return; }
         self.fail_puzzle();
         self.marks.clear();
@@ -511,7 +623,32 @@ impl App {
         let Some(lesson) = LESSONS.get(l) else { return };
         self.lesson = Some(l);
         self.tab = 4;
-        let (pos, marks) = match lesson.example {
+        self.step = 0;
+        if let Practice::Line(moves, at) = lesson.practice {
+            let all = line(moves);
+            let me = if all.len() % 2 == 1 { Color::White } else { Color::Black };
+            self.set_board(Chess::default(), me, Mode::Example);
+            for (before, m, san) in all {
+                self.pos = before.clone().play(m.clone()).unwrap();
+                self.hist.push((before, san));
+                self.mvs.push(m);
+                self.quality.push(None);
+            }
+            self.last = self.mvs.last().and_then(|m| m.from().map(|f| (f, dest(m))));
+            self.view = Some(0);
+            return self.play_to(at[0]);
+        }
+        let (pos, marks) = self.example(l);
+        let Some(pos) = pos else { return };
+        let me = pos.turn();
+        self.set_board(pos, me, Mode::Example);
+        if self.example_step(l) == 0 { self.marks = marks; }
+    }
+
+    /// The example of a lesson: the position, and what is drawn on it.
+    fn example(&self, l: usize) -> (Option<Chess>, Vec<Mark>) {
+        let lesson = &LESSONS[l];
+        match lesson.example {
             // colour 0: not an arrow, the target square in red (what a knight attacks reads better that way)
             Some((fen, arrows)) => (parse_fen(fen), arrows.iter().filter_map(|(a, b, c)| {
                 let (a, b) = (a.parse().ok()?, b.parse().ok()?);
@@ -531,16 +668,46 @@ impl App {
                     None => (None, vec![]),
                 }
             }
-        };
-        let Some(pos) = pos else { return };
-        let me = pos.turn();
-        self.set_board(pos, me, Mode::Example);
-        self.marks = marks;
+        }
+    }
+
+    /// Which part of the text talks about the example: its drawings wait for it.
+    pub(crate) fn example_step(&self, l: usize) -> usize { LESSONS[l].text.split("\n\n").position(|t| t.contains("exemplo")).unwrap_or(0) }
+
+    /// Another part of the text: the board goes with it.
+    pub(crate) fn lesson_step(&mut self, k: usize) {
+        let Some(l) = self.lesson else { return };
+        self.step = k;
+        if let Practice::Line(_, at) = LESSONS[l].practice { return self.play_to(at[k]); }
+        self.marks = if k >= self.example_step(l) { self.example(l).1 } else { vec![] };
+    }
+
+    /// The small board beside the path: the moves to play on it, or a position and its drawings.
+    pub(crate) fn lesson_preview(&self, l: usize) -> (Vec<(Chess, Move, String)>, Chess, Vec<Mark>) {
+        if let Practice::Line(moves, _) = LESSONS[l].practice { return (line(moves), Chess::default(), vec![]); }
+        let (pos, marks) = self.example(l);
+        (vec![], pos.unwrap_or_default(), marks)
+    }
+
+    /// Plays the moves on the board one by one, up to position `n`.
+    pub(crate) fn play_to(&mut self, n: usize) {
+        let cur = self.view.unwrap_or(self.hist.len());
+        if !crate::motion::on() || n <= cur { self.playing = false; return self.goto(n); }
+        (self.playing, self.play_t, self.play_stop) = (true, self.time, n);
     }
 
     pub(crate) fn start_practice(&mut self, l: usize) {
         match LESSONS[l].practice {
             Practice::Puzzles(..) => self.next_puzzle(Some(l)),
+            Practice::Line(moves, _) => {
+                let id = LESSONS[l].id;
+                let idx = self.puzzles.iter().position(|p| p.rating == 0 && p.id == id).unwrap_or_else(|| {
+                    let moves = line(moves).iter().map(|(_, m, _)| m.to_uci(CastlingMode::Standard).to_string()).collect();
+                    self.puzzles.push(Puzzle { id: id.into(), fen: crate::fen_of(&Chess::default()), moves, rating: 0, themes: vec![] });
+                    self.puzzles.len() - 1
+                });
+                self.start_puzzle(idx, Some(l), false);
+            }
             Practice::Endgame(fen, goal) => {
                 let Some(pos) = parse_fen(fen) else { return };
                 let me = pos.turn();
@@ -573,241 +740,12 @@ impl App {
         false
     }
 
-    /// "3/5", "Concluída" or "Por fazer"; and whether it is done.
-    pub(crate) fn lesson_status(&self, l: usize) -> (String, bool) {
-        let n = self.progress.lessons.get(LESSONS[l].id).copied().unwrap_or(0);
-        let goal = match LESSONS[l].practice { Practice::Puzzles(..) => LESSON_PUZZLES, Practice::Endgame(..) => 1 };
-        if n >= goal { (tl("Concluída").into(), true) } else if n > 0 { (format!("{n}/{goal}"), false) } else { (tl("Por fazer").into(), false) }
-    }
+    /// How many times a lesson was practised.
+    pub(crate) fn lesson_count(&self, l: usize) -> u32 { self.progress.lessons.get(LESSONS[l].id).copied().unwrap_or(0) }
+    pub(crate) fn lesson_done(&self, l: usize) -> bool { self.lesson_count(l) >= goal(l) }
 
     pub(crate) fn lessons_done(&self) -> usize {
-        (0..LESSONS.len()).filter(|&l| self.lesson_status(l).1).count()
-    }
-
-    // ---------- panels ----------
-
-    pub(crate) fn view_puzzle(&mut self, ui: &mut egui::Ui) {
-        let Mode::Puzzle(r) = &self.mode else {
-            ui.label(semi(tl("Exercícios"), 28.0));
-            ui.add_space(6.0);
-            card(ui, |ui| { ui.add(egui::Label::new(egui::RichText::new(tl("Puzzles do Lichess ao teu nível. Cada um tem um lance certo: encontra-o.")).size(15.0)).wrap()); });
-            if gold_btn(ui, tl("Começar"), Some(Ico::Puzzle), Vec2::new(ui.available_width(), 52.0)) { self.next_puzzle(None); }
-            return;
-        };
-        let (idx, step, failed, done, delta, lesson, daily, rated, hinted) = (r.idx, r.step, r.failed, r.done, r.delta, r.lesson, r.daily, r.rated, r.hinted);
-        let (busy, wrong, r_showing) = (r.next_at.is_some() || r.showing, r.undo_at.is_some(), r.showing);
-        let (prating, pid, themes, moves, fen) = {
-            let p = &self.puzzles[idx];
-            (p.rating, p.id.clone(), p.themes.clone(), p.moves.clone(), p.fen.clone())
-        };
-        let white = self.me == Color::White;
-
-        ui.horizontal(|ui| {
-            let title = match lesson { Some(l) => tl(LESSONS[l].title), None if daily => tl("Puzzle do dia"), None => tl("Exercícios") };
-            ui.label(semi(title, 28.0));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let shown = if crate::motion::on() { ui.ctx().animate_value_with_time(egui::Id::new("puzzle_rating"), self.progress.rating as f32, 0.6) } else { self.progress.rating as f32 };
-                eval_pill(ui, &format!("{shown:.0}"), true, 18.0);
-                ui.label(egui::RichText::new(tl("o teu rating")).size(14.0).color(MUTED));
-            });
-        });
-        if let Some(l) = lesson { ui.label(egui::RichText::new(tr!("Prática da lição · {}", self.lesson_status(l).0)).size(14.0).color(MUTED)); }
-        ui.add_space(8.0);
-
-        // what is going on
-        let delta_txt = delta.map(|d| format!("  {:+.0}", d)).unwrap_or_default();
-        let (title, text, col, icon) = if done && !failed {
-            (format!("{}{delta_txt}", tl("Resolvido!")), if rated { tl("Boa. O rating sobe.").to_string() } else { tl("Já tinhas feito este puzzle: não conta para o rating.").into() }, POS, Some(Class::Best))
-        } else if done && r_showing {
-            (format!("{}{delta_txt}", tl("Fica para a próxima")), tl("Revê a solução em baixo e tenta outro.").into(), AMBER, Some(Class::Mistake))
-        } else if done {
-            (format!("{}{delta_txt}", if hinted > 0 { tl("Resolvido, com ajuda") } else { tl("Resolvido, com erros") }), tl("Chegaste lá, mas não conta como resolvido à primeira.").into(), AMBER, Some(Class::Good))
-        } else if wrong {
-            (tl("Não é isso.").into(), tl("Tenta outra vez.").into(), RED, Some(Class::Mistake))
-        } else if busy && step == 0 {
-            (tl("O adversário joga…").into(), String::new(), MUTED, None)
-        } else if step > 1 {
-            (tl("Certo! Continua.").into(), if white { tl("Encontra o próximo lance das brancas.") } else { tl("Encontra o próximo lance das pretas.") }.into(), POS, Some(Class::Best))
-        } else {
-            (if white { tl("Jogas com as brancas") } else { tl("Jogas com as pretas") }.into(), tl("Encontra o melhor lance.").into(), CREAM, None)
-        };
-        egui::Frame::new().fill(Color32::from_rgb(24, 24, 27)).stroke(Stroke::new(1.5, if done && !failed { POS } else { Color32::from_rgb(46, 46, 52) })).corner_radius(16.0)
-            .inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let (rc, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
-                    match icon {
-                        Some(c) => draw_icon(ui.painter(), rc.center(), 19.0, c),
-                        None => self.piece_tile(ui.painter(), rc, shakmaty::Piece { color: self.me, role: shakmaty::Role::King }),
-                    }
-                    ui.vertical(|ui| {
-                        ui.label(semi(&title, 22.0).color(col));
-                        if !text.is_empty() { ui.add(egui::Label::new(egui::RichText::new(&text).size(14.5).color(Color32::from_rgb(216, 209, 191))).wrap()); }
-                    });
-                });
-            });
-        ui.add_space(10.0);
-
-        let w2 = (ui.available_width() - 12.0) / 2.0;
-        if !done {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                if dark_btn(ui, if hinted == 0 { tl("Dica") } else { tl("Mais uma dica") }, Some(Ico::Target), Vec2::new(w2, 46.0), false) { self.puzzle_hint(); }
-                if dark_btn(ui, tl("Ver solução"), Some(Ico::Play), Vec2::new(w2, 46.0), true) { self.puzzle_solution(); }
-            });
-            ui.label(egui::RichText::new(tl("Com dica ou solução, o puzzle não conta como resolvido.")).small().color(MUTED));
-        } else {
-            if gold_btn(ui, tl("Próximo puzzle"), Some(Ico::ChevR), Vec2::new(ui.available_width(), 52.0)) { self.next_puzzle(lesson); }
-            if let Some(l) = lesson {
-                ui.add_space(8.0);
-                if dark_btn(ui, tl("Voltar à lição"), Some(Ico::ChevL), Vec2::new(ui.available_width(), 44.0), false) { self.open_lesson(l); }
-            }
-            // the solution and why the key move works
-            ui.add_space(10.0);
-            if let Some(start) = parse_fen(&fen) {
-                let after_first = moves.first().and_then(|u| uci_move(u, &start)).and_then(|m| start.clone().play(m).ok());
-                let mut sans = vec![];
-                if let Some(a) = &after_first {
-                    let mut p = a.clone();
-                    for u in moves.iter().skip(1) {
-                        let Some(m) = uci_move(u, &p) else { break };
-                        sans.push(SanPlus::from_move(p.clone(), m.clone()).to_string());
-                        let Ok(next) = p.play(m) else { break };
-                        p = next;
-                    }
-                }
-                card(ui, |ui| {
-                    ui.label(med(tl("Solução"), 17.0));
-                    if let Some(a) = &after_first { ui.label(egui::RichText::new(numbered(a, &sans)).size(16.0).color(GOLD)); }
-                    if self.mvs.len() > 1 {
-                        let (san, why, _) = explain(self.pos_at(1), &self.mvs[1]);
-                        ui.add_space(4.0);
-                        ui.add(egui::Label::new(egui::RichText::new(format!("{san}: {why}")).size(14.5).color(Color32::from_rgb(222, 232, 220))).wrap());
-                    }
-                    let tags = shown_themes(&themes);
-                    if !tags.is_empty() {
-                        ui.add_space(6.0);
-                        ui.horizontal_wrapped(|ui| { for t in tags { ui.label(egui::RichText::new(format!(" {t} ")).size(13.5).color(Color32::from_rgb(220, 200, 140)).background_color(Color32::from_rgb(36, 31, 18))); } });
-                    }
-                    ui.label(egui::RichText::new(tr!("Puzzle {} do Lichess · rating {}", pid, prating)).small().color(MUTED));
-                });
-            }
-        }
-        if !self.msg.is_empty() { ui.label(egui::RichText::new(&self.msg).color(AMBER)); }
-        ui.add_space(10.0);
-
-        // theme filter (not inside a lesson)
-        if lesson.is_none() {
-            // the themes as chips: one click picks one (the gold one is the current filter)
-            let mut pick_theme = self.pz_theme;
-            ui.label(med(tl("Tema"), 16.0));
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                for t in std::iter::once(None).chain(FILTERS.iter().map(|t| Some(*t))) {
-                    let on = pick_theme == t;
-                    let label = t.and_then(theme_name).unwrap_or(tl("Todos"));
-                    let chip = egui::Button::new(egui::RichText::new(label).size(13.5).color(if on { GOLD } else { CREAM }))
-                        .fill(if on { Color32::from_rgb(40, 31, 9) } else { Color32::from_rgb(24, 24, 27) })
-                        .stroke(Stroke::new(1.0, if on { Color32::from_rgb(107, 83, 23) } else { Color32::from_rgb(52, 52, 58) }))
-                        .corner_radius(999.0).min_size(Vec2::new(0.0, 32.0));
-                    if ui.add(chip).clicked() { pick_theme = t; }
-                }
-            });
-            if pick_theme != self.pz_theme { self.pz_theme = pick_theme; self.next_puzzle(None); }
-            ui.add_space(10.0);
-        }
-        self.stats_card(ui);
-    }
-
-    fn stats_card(&self, ui: &mut egui::Ui) {
-        let pr = &self.progress;
-        card(ui, |ui| {
-            ui.label(med(tl("O teu progresso"), 17.0));
-            ui.add_space(4.0);
-            let cols = [(format!("{:.0}", pr.rating), tl("rating")), (pr.solved.to_string(), tl("resolvidos")), (pr.streak.to_string(), tl("seguidos")), (pr.best_streak.to_string(), tl("melhor série"))];
-            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 48.0), Sense::hover());
-            for (i, (v, l)) in cols.iter().enumerate() {
-                let x = r.left() + r.width() * [0.0, 0.245, 0.5, 0.74][i];
-                ui.painter().text(Pos2::new(x, r.top()), egui::Align2::LEFT_TOP, v, crate::f_semi(24.0), if i == 0 { GOLD } else { CREAM });
-                ui.painter().text(Pos2::new(x, r.bottom()), egui::Align2::LEFT_BOTTOM, *l, egui::FontId::proportional(12.5), MUTED);
-            }
-            if pr.history.len() >= 2 {
-                ui.add_space(6.0);
-                win_chart(ui, &rating_series(&pr.history), Vec2::new(ui.available_width(), 56.0), None, true, &[]);
-            }
-        });
-    }
-
-    pub(crate) fn view_learn(&mut self, ui: &mut egui::Ui) {
-        if matches!(&self.mode, Mode::Puzzle(r) if r.lesson.is_some()) { return self.view_puzzle(ui); }
-        if matches!(self.mode, Mode::Drill(_)) { return self.view_drill(ui); }
-        match self.lesson {
-            Some(l) => self.view_lesson(ui, l),
-            None => {} // the list of lessons is a page of its own (screens.rs)
-        }
-    }
-
-    fn view_lesson(&mut self, ui: &mut egui::Ui, l: usize) {
-        let lesson = &LESSONS[l];
-        if dark_btn(ui, tl("Lições"), Some(Ico::ChevL), Vec2::new(110.0, 40.0), false) { self.lesson = None; return; }
-        ui.add_space(6.0);
-        ui.label(semi(tl(lesson.title), 30.0));
-        let (status, _) = self.lesson_status(l);
-        ui.label(egui::RichText::new(format!("{} · {status}", tl(lesson.group))).size(14.0).color(MUTED));
-        ui.add_space(8.0);
-        card(ui, |ui| {
-            ui.add(egui::Label::new(egui::RichText::new(tl(lesson.text)).size(15.5).color(Color32::from_rgb(232, 226, 210))).wrap());
-            if lesson.example.is_none() {
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new(tl("No tabuleiro: um puzzle deste tema, com o lance certo a verde.")).small().color(MUTED));
-            }
-        });
-        if !matches!(self.mode, Mode::Example) {
-            if dark_btn(ui, tl("Ver o exemplo"), Some(Ico::Image), Vec2::new(ui.available_width(), 42.0), false) { self.open_lesson(l); }
-            ui.add_space(8.0);
-        }
-        let what = match lesson.practice {
-            Practice::Puzzles(..) => tr!("Resolve {} puzzles deste tema, sem erros nem dicas.", LESSON_PUZZLES),
-            Practice::Endgame(_, Goal::Mate) => tl("Joga contra a engine, que defende o melhor que sabe, até dares mate.").into(),
-            Practice::Endgame(_, Goal::Promote) => tl("Joga contra a engine até promoveres o peão.").into(),
-        };
-        ui.label(egui::RichText::new(what).size(14.5).color(MUTED));
-        ui.add_space(6.0);
-        if gold_btn(ui, tl("Praticar"), Some(Ico::Play), Vec2::new(ui.available_width(), 52.0)) { self.start_practice(l); }
-    }
-
-    fn view_drill(&mut self, ui: &mut egui::Ui) {
-        let Mode::Drill(d) = &self.mode else { return };
-        let (l, goal, done, hints) = (d.lesson, d.goal, d.done, d.hints);
-        ui.label(semi(tl(LESSONS[l].title), 28.0));
-        ui.label(egui::RichText::new(if goal == Goal::Mate { tl("Objetivo: dar xeque-mate.") } else { tl("Objetivo: levar o peão até à promoção.") }).size(15.0).color(GOLD));
-        ui.add_space(8.0);
-        let (title, text, col) = match done {
-            Some(true) => (tl("Conseguiste!").to_string(), tl("Lição concluída.").to_string(), POS),
-            Some(false) => (tl("Empate.").to_string(), if self.pos.is_stalemate() { tl("Afogamento: o rei não tinha lances e não estava em xeque. Deixa-lhe sempre uma casa até ao mate.").into() } else { tl("Já não há material para ganhar.").into() }, AMBER),
-            None => (self.status(), tl("A engine defende o melhor que sabe.").into(), CREAM),
-        };
-        card(ui, |ui| {
-            ui.label(semi(title, 21.0).color(col));
-            ui.add(egui::Label::new(egui::RichText::new(text).size(14.5).color(Color32::from_rgb(216, 209, 191))).wrap());
-            if let (true, Some(h)) = (hints, self.hints.first()) { ui.label(egui::RichText::new(tr!("Sugestão: {}  ({})", h.san, h.ev)).size(15.0).color(GOLD)); }
-        });
-        let w3 = (ui.available_width() - 20.0) / 3.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            if dark_btn(ui, tl("Desfazer"), None, Vec2::new(w3, 42.0), false) {
-                if let Mode::Drill(d) = &mut self.mode { d.done = None; }
-                self.undo();
-            }
-            if dark_btn(ui, tl("Recomeçar"), Some(Ico::Restart), Vec2::new(w3, 42.0), false) { self.start_practice(l); }
-            if dark_btn(ui, if hints { tl("Sem ajuda") } else { tl("Ajuda") }, Some(Ico::Target), Vec2::new(w3, 42.0), !hints) {
-                if let Mode::Drill(d) = &mut self.mode { d.hints = !d.hints; }
-                self.request_hints();
-            }
-        });
-        ui.add_space(8.0);
-        if dark_btn(ui, tl("Voltar à lição"), Some(Ico::ChevL), Vec2::new(ui.available_width(), 42.0), false) { self.open_lesson(l); }
+        (0..LESSONS.len()).filter(|&l| self.lesson_done(l)).count()
     }
 
     // ---------- Início ----------
@@ -839,15 +777,6 @@ impl App {
 
 }
 
-fn theme_icon(t: &str) -> Ico {
-    match t {
-        "mateIn1" | "mateIn2" => Ico::Crown, "fork" => Ico::Fork, "pin" => Ico::Link, "skewer" => Ico::Skewer,
-        "discoveredAttack" => Ico::Bolt, "doubleCheck" => Ico::Plus2, "hangingPiece" => Ico::Shield, "deflection" => Ico::Swap,
-        "attraction" => Ico::Magnet, "sacrifice" => Ico::Cross, "backRankMate" => Ico::Layers, "promotion" => Ico::Flag,
-        "endgame" => Ico::King, _ => Ico::Book,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -860,6 +789,48 @@ mod tests {
                 let pos: Chess = fen.parse::<Fen>().unwrap().into_position(CastlingMode::Standard).unwrap_or_else(|e| panic!("{}: {e}", l.id));
                 assert!(!pos.is_game_over(), "{}", l.id);
             }
+        }
+    }
+
+    /// The moves in the lessons are possible: the green arrows of the examples, and every opening.
+    #[test]
+    fn lesson_moves_are_legal() {
+        for l in LESSONS {
+            if let Some((fen, arrows)) = l.example.filter(|_| l.id != "opening") { // its arrows are White's plan, not a sequence
+                for (a, b, _) in arrows.iter().filter(|x| x.2 == 1) { assert!(uci_move(&format!("{a}{b}"), &parse_fen(fen).unwrap()).is_some(), "{}: {a}{b}", l.id); }
+            }
+            if let Practice::Line(moves, at) = l.practice {
+                let all = line(moves);
+                assert_eq!(all.len(), moves.split(' ').count(), "{}: stops at move {}", l.id, all.len() + 1);
+                for (before, m, san) in &all { assert_eq!(&SanPlus::from_move(before.clone(), m.clone()).to_string(), san, "{}", l.id); }
+                assert!(at.len() == l.text.split("\n\n").count() && at.is_sorted() && at.last() == Some(&all.len()), "{}", l.id);
+                let black = l.group == "Defesas" || ["budapestGambit", "englundGambit", "staffordGambit", "benkoGambit", "albinGambit"].contains(&l.id);
+                assert_eq!(all.len() % 2 == 0, black, "{}: the last move is the player's", l.id);
+            }
+        }
+    }
+
+    /// What the engine thinks of the last position of every opening: cargo test --release line_evals -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn line_evals() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let r = crate::engine::Reviewer::new(&crate::engine::path(&crate::engine::known()[0]), 2, tx, crate::egui::Context::default());
+        let mut want = HashMap::new();
+        for l in LESSONS {
+            if let Practice::Line(moves, _) = l.practice {
+                let all = line(moves);
+                let (p, m, _) = all.last().unwrap();
+                want.insert(crate::fen_of(p), (l.id, m.to_uci(CastlingMode::Standard).to_string()));
+            }
+        }
+        r.add(want.keys().cloned().collect(), false);
+        let mut left = want.len();
+        while left > 0 {
+            let Ok(crate::engine::Reply::Eval { fen, ev, last }) = rx.recv() else { panic!() };
+            if !last { continue; }
+            left -= 1;
+            println!("{:?}: before the last move {:?}", want[&fen], ev);
         }
     }
 

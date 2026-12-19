@@ -21,7 +21,7 @@ The engines are not modified: they are the official binaries of their releases.
 
 ## Fonts, logo and images
 
-- **Outfit** (Medium and SemiBold): The Outfit Project Authors, SIL Open Font License 1.1 (`assets/fonts/OFL-Outfit.txt`).
+- **Outfit** (SemiBold): The Outfit Project Authors, SIL Open Font License 1.1 (`assets/fonts/OFL-Outfit.txt`).
 - **Inter**: The Inter Project Authors, SIL Open Font License 1.1 (`assets/fonts/OFL-Inter.txt`).
 - **Logo** (`assets/logo.webp`, `assets/icon.ico`): by Gambito's author.
 - **Images** (`assets/art/*.webp`): flat 2D art made by Gambito's author with ChatGPT's image generator (OpenAI), in
@@ -34,8 +34,8 @@ These are Gambito's own work, under its GPL-3.0. Nothing in them was copied or t
 
 - **Pieces "Gambito", "Wood" and "Gold"** (`assets/pieces/gambito/*.svg`): one original drawing, coloured in three
   materials by `src/skin.rs`.
-- **Board textures** (`assets/boards/*.webp`: walnut, marble, onyx): made from noise by `scripts/make-boards.py`, with no
-  photographs.
+- **Board textures** (`assets/boards/*.webp`: walnut, marble, onyx, ice, lava, ocean, galaxy): made from noise by `scripts/make-boards.py` and
+  `scripts/make-theme-boards.py`, with no photographs.
 - **Sounds** (`src/sound.rs`): synthesised by the app; there are no recordings or samples.
 
 ## Data

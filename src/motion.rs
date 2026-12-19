@@ -62,41 +62,6 @@ pub fn ease_out_back(t: f32) -> f32 {
     1.0 + c3 * t.powi(3) + c1 * t.powi(2)
 }
 
-/// Progress (0..1) of an entrance that starts `delay` seconds after the screen appeared and lasts `dur`.
-/// Instant (1) when animations are off.
-pub fn enter(age: f64, delay: f64, dur: f64) -> f32 {
-    if !on() { return 1.0; }
-    ease_out(((age - delay) / dur) as f32)
-}
-
-/// Seconds until an entrance with this stagger index has finished (to keep repainting only while it runs).
-pub fn enter_end(index: usize, dur: f64) -> f64 { index as f64 * STAGGER + dur }
-
-/// Delay between the items of a group (30-80 ms feels right; longer feels slow).
-pub const STAGGER: f64 = 0.04;
-pub const ENTER_SECS: f64 = 0.22;
-
-/// A pressed control shrinks a little (scale 0.97 in 120 ms), like a real button. Returns the factor to draw with.
-pub fn press(ctx: &egui::Context, resp: &egui::Response) -> f32 {
-    if !on() { return 1.0; }
-    let t = ctx.animate_bool_with_time_and_easing(resp.id.with("press"), resp.is_pointer_button_down_on(), 0.12, egui::emath::easing::quadratic_out);
-    1.0 - 0.03 * t
-}
-
-/// Hover progress (0..1, 150 ms), for the lift of a card and the colour of its border.
-pub fn hover(ctx: &egui::Context, id: egui::Id, hovered: bool) -> f32 {
-    if !on() { return if hovered { 1.0 } else { 0.0 }; }
-    ctx.animate_bool_with_time_and_easing(id.with("hover"), hovered, 0.15, egui::emath::easing::quadratic_out)
-}
-
-/// Where a card is drawn: its slot, risen into place during its entrance (only the first time a screen is opened in
-/// a session, see `App::page_age`). Hovering changes colour only: it is done tens of times a day, so no lift.
-/// Returns (rect, opacity).
-pub fn card(slot: Rect, age: f64, index: usize, _hover: f32) -> (Rect, f32) {
-    let k = enter(age, index as f64 * STAGGER, ENTER_SECS);
-    (slot.translate(Vec2::new(0.0, (1.0 - k) * 10.0)), k)
-}
-
 /// A strong ease-in-out (like cubic-bezier(0.77, 0, 0.175, 1)): for things that move across the screen.
 pub fn ease_in_out(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
@@ -121,9 +86,6 @@ pub fn glide(ctx: &egui::Context, id: egui::Id, target: f32, secs: f32) -> f32 {
     v
 }
 
-/// A number that counts up when its screen appears (ease-out, `delay` after it).
-pub fn count(age: f64, delay: f64, target: f32) -> f32 { target * enter(age, delay, 0.5) }
-
 /// Confetti over `area`: `age` seconds since the event, fades out at 2.5 s. Deterministic (no randomness to store).
 pub fn confetti(p: &egui::Painter, area: Rect, age: f32, colors: &[egui::Color32]) {
     if !on() || age >= 2.5 { return; }
@@ -145,7 +107,7 @@ pub fn confetti(p: &egui::Painter, area: Rect, age: f32, colors: &[egui::Color32
 /// A placeholder row while something loads (a pulse, not a spinner): a badge and two bars.
 pub fn skeleton_row(p: &egui::Painter, row: Rect, time: f64) {
     let pulse = if on() { 0.5 + 0.5 * (time * 4.2).sin() as f32 } else { 0.5 };
-    let c = egui::Color32::from_rgb(34, 34, 39).lerp_to_gamma(egui::Color32::from_rgb(52, 52, 58), pulse);
+    let c = egui::Color32::from_rgb(51, 49, 45).lerp_to_gamma(egui::Color32::from_rgb(69, 66, 62), pulse);
     p.rect_filled(Rect::from_min_size(egui::Pos2::new(row.left() + 14.0, row.center().y - 14.0), Vec2::splat(28.0)), 8.0, c);
     p.rect_filled(Rect::from_min_size(egui::Pos2::new(row.left() + 56.0, row.center().y - 12.0), Vec2::new(row.width() * 0.34, 10.0)), 5.0, c);
     p.rect_filled(Rect::from_min_size(egui::Pos2::new(row.left() + 56.0, row.center().y + 5.0), Vec2::new(row.width() * 0.52, 8.0)), 4.0, c);
@@ -169,15 +131,5 @@ mod tests {
         assert!((fall(0.6) - 1.466).abs() < 1e-3 && fall(0.8) < fall(0.6) && (fall(1.0) - 1.396).abs() < 1e-3);
         use shakmaty::Square;
         assert!(slide(Square::E2, Square::E4) < slide(Square::A1, Square::H8) && slide(Square::A1, Square::H8) <= 0.23 * slow());
-    }
-
-    #[test]
-    fn entrances_stagger_and_finish() {
-        set_on(true);
-        assert_eq!(enter(0.0, 0.1, 0.28), 0.0);
-        assert!(enter(0.2, 0.1, 0.28) > 0.0 && enter(0.2, 0.1, 0.28) < 1.0);
-        assert_eq!(enter(1.0, 0.1, 0.28), 1.0);
-        assert!(enter_end(3, ENTER_SECS) < 0.4, "a four-card group is done in under 0.4 s");
-        assert_eq!(count(5.0, 0.0, 1197.0), 1197.0);
     }
 }

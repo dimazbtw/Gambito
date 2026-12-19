@@ -1,47 +1,9 @@
-//! The screens (see the "Gambito — Redesign" canvas): a fixed side menu, the board screen shared by
-//! Jogar / Análise da partida / Puzzles / lessons, and the full pages Início, Analisar, Aprender, Definições.
-//! Images are decoded the first time they are drawn, so they cost nothing until a page shows them.
+//! The screens (they follow design-html): a fixed side menu, the board with its panel (Jogar / Análise da partida, and
+//! the puzzles and lessons of learn.rs), Início and Analisar. The pictures are decoded the first time they are drawn.
 use crate::i18n::tl;
 use crate::train::{daily, today, LESSONS};
-use crate::skin::option_frame;
 use crate::*;
 use shakmaty::FromSetup;
-
-const PANEL_W: (f32, f32) = (360.0, 460.0);
-const SIDE: f32 = 232.0;
-const LINE2: Color32 = Color32::from_rgb(52, 52, 58);
-const ELEV: Color32 = Color32::from_rgb(27, 27, 31);
-pub(crate) const TEXT2: Color32 = Color32::from_rgb(216, 209, 191);
-pub(crate) const GOLD_LINE: Color32 = Color32::from_rgb(232, 176, 48);
-pub(crate) const GOLD_CARD: Color32 = Color32::from_rgb(29, 24, 12);
-
-/// The pictures of the app: flat 2D art (made with the ChatGPT image generator, see THIRD_PARTY.md) on a transparent background, as small WebPs.
-pub(crate) fn art_bytes(name: &str) -> &'static [u8] {
-    match name {
-        "home_banner" => include_bytes!("../assets/art/home_banner.webp"),
-        "card_play" => include_bytes!("../assets/art/card_play.webp"),
-        "card_puzzles" => include_bytes!("../assets/art/card_puzzles.webp"),
-        "card_learn" => include_bytes!("../assets/art/card_learn.webp"),
-        "card_analyse" => include_bytes!("../assets/art/card_analyse.webp"),
-        "lesson_tactics" => include_bytes!("../assets/art/lesson_tactics.webp"),
-        "lesson_mates" => include_bytes!("../assets/art/lesson_mates.webp"),
-        "lesson_endgames" => include_bytes!("../assets/art/lesson_endgames.webp"),
-        "lesson_openings" => include_bytes!("../assets/art/lesson_openings.webp"),
-        "knight" => include_bytes!("../assets/setup/knight.png"),
-        "game_memory" => include_bytes!("../assets/art/game_memory.webp"),
-        "game_trail" => include_bytes!("../assets/art/game_trail.webp"),
-        "game_blind" => include_bytes!("../assets/art/game_blind.webp"),
-        "game_check" => include_bytes!("../assets/art/game_check.webp"),
-        "game_mates" => include_bytes!("../assets/art/game_mates.webp"),
-        "game_change" => include_bytes!("../assets/art/game_change.webp"),
-        "game_legal" => include_bytes!("../assets/art/game_legal.webp"),
-        "game_crash" => include_bytes!("../assets/art/game_crash.webp"),
-        "game_mines" => include_bytes!("../assets/art/game_mines.webp"),
-        "game_queens" => include_bytes!("../assets/art/game_queens.webp"),
-        "game_pairs" => include_bytes!("../assets/art/game_pairs.webp"),
-        _ => include_bytes!("../assets/art/empty_state.webp"),
-    }
-}
 
 /// White's winning chances (0..100) back to centipawns, for the number on the evaluation bar.
 fn cp_of_win(w: f32) -> f32 {
@@ -49,179 +11,212 @@ fn cp_of_win(w: f32) -> f32 {
     -(100.0 / w - 1.0).ln() / 0.003_682_08
 }
 
+/// A line of a list: the frame, and whether it was clicked.
+pub(crate) fn list_row(ui: &mut egui::Ui, h: f32) -> (Rect, egui::Response) {
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::click());
+    if resp.hovered() { ui.painter().rect_filled(r, 5.0, CARD); }
+    (r, resp.on_hover_cursor(egui::CursorIcon::PointingHand))
+}
+
+/// The columns of a hub: side by side when there is room, else one under the other.
+pub(crate) fn columns(ui: &mut egui::Ui, n: usize, add: impl FnOnce(&mut egui::Ui)) {
+    let f = |ui: &mut egui::Ui| { ui.spacing_mut().item_spacing = Vec2::new(28.0, 16.0); add(ui) };
+    if n > 1 { ui.horizontal_top(f); } else { ui.vertical(f); }
+}
+
+/// V / E / D on its colour (0 won, 1 lost, 2 drawn, 3 = nobody's: you moved both sides).
+fn result_badge(p: &egui::Painter, c: Pos2, kind: u8) {
+    let (t, bg) = [(tl("V"), Color32::from_rgb(38, 82, 48)), (tl("D"), Color32::from_rgb(92, 36, 29)), (tl("E"), FACE), ("–", FACE)][kind as usize];
+    p.rect_filled(Rect::from_center_size(c, Vec2::splat(28.0)), 5.0, bg);
+    p.text(c, egui::Align2::CENTER_CENTER, t, f_semi(13.5), CREAM);
+}
+
 impl App {
-    pub(crate) fn art(&mut self, name: &'static str) -> (egui::TextureId, [usize; 2]) {
-        if let Some((t, s)) = self.art.get(name) { return (t.id(), *s); }
-        let img = image::load_from_memory(art_bytes(name)).map(|i| i.to_rgba8()).unwrap_or_else(|_| image::RgbaImage::new(1, 1));
-        let size = [img.width() as usize, img.height() as usize];
-        let t = self.ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR);
-        let id = t.id();
-        self.art.insert(name, (t, size));
-        (id, size)
+    // ---------- pictures ----------
+
+    pub(crate) fn art(&mut self, name: &str) -> (egui::TextureId, Vec2) {
+        if let Some(t) = self.art.get(name) { return (t.id(), t.size_vec2()); }
+        let img = image::load_from_memory(art::bytes(name)).map(|i| i.to_rgba8()).unwrap_or_else(|_| image::RgbaImage::new(1, 1));
+        let t = self.ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()), skin::SMOOTH);
+        let out = (t.id(), t.size_vec2());
+        self.art.insert(name.to_string(), t);
+        out
     }
 
-    /// Draws a picture (flat art on a transparent background) as tall as `rect` allows, never cropped,
-    /// pushed to one side (`anchor_x` 0 left … 1 right).
-    fn art_cover(&mut self, ui: &mut egui::Ui, name: &'static str, rect: Rect, _radius: u8, anchor_x: f32) {
-        let (id, size) = self.art(name);
-        let (iw, ih) = (size[0] as f32, size[1] as f32);
-        let pad = rect.height() * 0.08;
-        let (aw, ah) = (rect.width() - 2.0 * pad, rect.height() - 2.0 * pad);
-        let s = (ah / ih).min(aw / iw);
-        let (w, h) = (iw * s, ih * s);
-        let at = Pos2::new(rect.left() + pad + (aw - w) * anchor_x, rect.center().y - h / 2.0);
-        ui.painter().image(id, Rect::from_min_size(at, Vec2::new(w, h)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+    /// A picture fitted in `r` (never cropped), turned by `rot` radians and scaled by `k`.
+    pub(crate) fn pic_at(&mut self, p: &egui::Painter, name: &str, r: Rect, rot: f32, k: f32) {
+        let (id, s) = self.art(name);
+        let r = Rect::from_center_size(r.center(), s * (r.width() / s.x).min(r.height() / s.y) * k);
+        if rot == 0.0 { p.image(id, r, UV, Color32::WHITE); return; }
+        let mut m = egui::Mesh::with_texture(id);
+        m.add_rect_with_uv(r, UV, Color32::WHITE);
+        m.rotate(egui::emath::Rot2::from_angle(rot), r.center());
+        p.add(egui::Shape::mesh(m));
     }
+    pub(crate) fn pic(&mut self, p: &egui::Painter, name: &str, r: Rect) { self.pic_at(p, name, r, 0.0, 1.0) }
+
+    /// An icon that hops a little when what it belongs to is under the mouse.
+    pub(crate) fn icon(&mut self, p: &egui::Painter, name: &str, r: Rect, resp: &egui::Response) {
+        let t = if motion::on() { p.ctx().animate_bool_with_time_and_easing(resp.id.with("hop"), resp.hovered(), 0.2, motion::ease_out_back) } else { 0.0 };
+        self.pic_at(p, name, r.translate(Vec2::new(0.0, -2.0 * t)), -0.12 * t, 1.0 + 0.1 * t);
+    }
+
+    /// Gambi ("m-…") or the professor ("p-…"). A new pose comes with one gesture, and then it stays still.
+    pub(crate) fn mascot(&mut self, p: &egui::Painter, name: &'static str, r: Rect) {
+        let face = &mut self.face[name.starts_with('p') as usize]; // each on its own: both can be on the screen
+        if face.0 != name { *face = (name, if face.0.is_empty() { -9.0 } else { self.time }); }
+        let age = if motion::on() { (self.time - face.1) as f32 } else { 9.0 };
+        let (mut dy, mut rot, mut k, mut fx) = (0.0, 0.0, 1.0, 1.0);
+        if age < 0.6 {
+            p.ctx().request_repaint();
+            match &name[2..] {
+                "feliz" | "festa" | "ideia" => dy = -0.13 * r.height() * ((age / 0.45).min(1.0) * std::f32::consts::PI).sin(),
+                "surpresa" | "tonto" => rot = 0.07 * (age * 34.0).sin() * (1.0 - age / 0.6),
+                _ => k = 0.93 + 0.07 * motion::ease_out_back(age / 0.3),
+            }
+            fx = 0.5 + 0.5 * motion::ease_out_back(age / 0.45);
+        }
+        let r = r.translate(Vec2::new(0.0, dy));
+        self.pic_at(p, name, r, rot, k);
+        if !art::bytes(&format!("{name}-fx")).is_empty() { self.pic_at(p, &format!("{name}-fx"), r, rot, fx); }
+    }
+
+    /// The mascot on the left, talking in a bubble.
+    pub(crate) fn coach<R>(&mut self, ui: &mut egui::Ui, face: &'static str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(84.0), Sense::hover());
+            self.mascot(&ui.painter().clone(), face, r);
+            ui.vertical(|ui| bubble(ui, add)).inner
+        }).inner
+    }
+
+    /// A position drawn small, only to look at.
+    pub(crate) fn mini_board(&mut self, p: &egui::Painter, r: Rect, pos: &Chess, flipped: bool, last: Option<(Square, Square)>, marks: &[Mark]) {
+        let cell = r.width() / 8.0;
+        let at = |sq: Square| {
+            let (f, k) = (u32::from(sq.file()) as f32, u32::from(sq.rank()) as f32);
+            let (c, l) = if flipped { (7.0 - f, k) } else { (f, 7.0 - k) };
+            Rect::from_min_size(r.min + Vec2::new(c, l) * cell, Vec2::splat(cell))
+        };
+        self.draw_board(p, r);
+        if let Some((a, b)) = last { for q in [a, b] { p.rect_filled(at(q), 0.0, skin::highlight()); } }
+        for k in marks { if let Mark::Square(q, c) = *k { p.rect_filled(at(q), 0.0, square_color(c)); } }
+        for (sq, pc) in pos.board().clone() { p.image(self.piece(pc), at(sq), UV, Color32::WHITE); }
+        for k in marks { if let Mark::Arrow(a, b, c) = *k { skin::draw_arrow(p, at(a).center(), at(b).center(), cell, arrow_color(c), skin::knight_jump(a, b)); } }
+    }
+
+    // ---------- the window ----------
 
     /// The whole window: side menu, then one screen.
     pub(crate) fn screens(&mut self, ui: &mut egui::Ui) {
         let full = ui.max_rect();
         ui.painter().rect_filled(full, 0.0, BG);
-        let side = Rect::from_min_max(full.min, Pos2::new(full.left() + SIDE, full.bottom()));
-        let content = Rect::from_min_max(Pos2::new(side.right(), full.top()), full.max);
-        ui.scope_builder(egui::UiBuilder::new().max_rect(side), |ui| { ui.set_clip_rect(side); self.side_menu(ui, side) });
-        let learn_list = self.tab == 4 && self.lesson.is_none() && !matches!(self.mode, Mode::Drill(_)) && !matches!(&self.mode, Mode::Puzzle(r) if r.lesson.is_some());
-        let page = |ui: &mut egui::Ui, f: &mut dyn FnMut(&mut egui::Ui)| {
-            let r = content.shrink2(Vec2::new(40.0, 30.0));
-            ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
+        let side = Rect::from_min_size(full.min, Vec2::new(if full.width() < 1180.0 { 68.0 } else { 170.0 }, full.height()));
+        let content = Rect::from_min_max(side.right_top(), full.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(side), |ui| self.side_menu(ui, side));
+        let training = matches!(&self.mode, Mode::Puzzle(r) if r.lesson.is_some()) || matches!(self.mode, Mode::Drill(_));
+        let page = |ui: &mut egui::Ui, max: f32, f: &mut dyn FnMut(&mut egui::Ui)| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 14, top: 0, bottom: 8 }).show(ui, |ui| { ui.set_width(ui.available_width()); f(ui) });
+                    let w = (content.width() - 72.0).min(max);
+                    let pad = ((content.width() - w) / 2.0).floor();
+                    let at = Rect::from_min_size(ui.max_rect().min + Vec2::new(pad, 30.0), Vec2::new(w, f32::INFINITY));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| { ui.set_width(w); f(ui) });
+                    ui.add_space(30.0);
                 });
             });
         };
         match self.tab {
-            5 => page(ui, &mut |ui| self.home_page(ui)),
-            1 => page(ui, &mut |ui| self.analyse_page(ui)),
-            9 => page(ui, &mut |ui| self.settings_page(ui)),
-            4 if learn_list => page(ui, &mut |ui| self.lessons_page(ui)),
+            5 => page(ui, 1096.0, &mut |ui| self.home_page(ui)),
+            9 => self.settings_page(ui, content),
+            1 => self.analyse_screen(ui, content),
+            4 if self.lesson.is_none() && !training => self.learn_page(ui, content),
             6 if self.game.is_some() => self.game_screen(ui, content),
-            6 => page(ui, &mut |ui| self.games_page(ui)),
+            6 => page(ui, 1240.0, &mut |ui| self.games_page(ui)),
+            3 if !matches!(&self.mode, Mode::Puzzle(r) if r.lesson.is_none()) || self.pz_hub => page(ui, 1240.0, &mut |ui| self.puzzles_page(ui)),
             _ => self.board_screen(ui, content),
         }
         if self.tab_t.0 != self.tab {
             self.tab_t = (self.tab, self.time);
-            let bit = 1u16 << (self.tab as u32).min(15);
-            self.replay = self.seen_tabs & bit == 0;
-            self.seen_tabs |= bit;
+            self.menu = 0;
             self.request_hints();
         }
         self.toast_ui(ui, content);
-        let t = self.time;
-        if t - self.hints_t0 < 0.35 {
-            ui.ctx().request_repaint();
-        }
+        if self.time - self.hints_t0 < 0.35 { ui.ctx().request_repaint(); }
     }
 
-    // ---------- side menu ----------
-
-    /// Seconds since the current screen appeared (what the entrances are timed by).
-    /// A screen's entrance (cards rising, numbers counting, bars filling) plays only the first time it is opened in a
-    /// session: the menu is used tens of times a day, so later visits are instant.
-    pub(crate) fn page_age(&self) -> f64 { if self.replay { self.time - self.tab_t.1 } else { 10.0 } }
 
     fn side_menu(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        let (knight, _) = self.art("knight");
         let p = ui.painter_at(rect);
+        let wide = rect.width() > 100.0;
         p.rect_filled(rect, 0.0, RAIL);
-        p.line_segment([rect.right_top(), rect.right_bottom()], Stroke::new(1.0, Color32::from_rgb(30, 30, 34)));
-        // the installer's knight, whole, above Definições
-        let k = Rect::from_min_size(Pos2::new(rect.left() + 6.0, rect.bottom() - 318.0), Vec2::splat(rect.width() - 12.0));
-        p.image(knight, k, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::from_white_alpha(150));
-        let mark = Rect::from_min_size(Pos2::new(rect.left() + 24.0, rect.top() + 24.0), Vec2::splat(42.0));
-        p.image(self.logo.id(), mark, logo_uv(1), Color32::WHITE);
-        p.text(Pos2::new(mark.right() + 12.0, mark.center().y), egui::Align2::LEFT_CENTER, "Gambito", f_semi(23.0), CREAM);
-        p.line_segment([Pos2::new(rect.left() + 24.0, rect.top() + 90.0), Pos2::new(rect.right() - 24.0, rect.top() + 90.0)], Stroke::new(1.0, Color32::from_rgb(34, 34, 39)));
-        let daily_open = self.progress.daily.map_or(true, |d| d.0 != today());
-        let items: [(Ico, &str, u8, bool); 6] = [
-            (Ico::Home, tl("Início"), 5, false), (Ico::Knight, tl("Jogar"), 0, false), (Ico::Puzzle, tl("Exercícios"), 3, daily_open),
-            (Ico::Bolt, tl("Jogos"), 6, false), (Ico::Cap, tl("Aprender"), 4, false), (Ico::Bars, tl("Analisar"), 1, false),
-        ];
-        let mut y = rect.top() + 106.0;
+        let mark = if wide { Rect::from_min_size(rect.min + Vec2::new(16.0, 15.0), Vec2::new(30.0, 34.0)) } else { Rect::from_min_size(rect.min + Vec2::new(17.0, 14.0), Vec2::new(34.0, 38.0)) };
+        self.pic(&p, "mark", mark);
+        if wide { p.text(Pos2::new(rect.left() + 54.0, rect.top() + 32.0), egui::Align2::LEFT_CENTER, "Gambito", f_brand(21.0), CREAM); }
+        let daily_open = self.progress.daily.is_none_or(|d| d.0 != today());
         let mut go = None;
-        // the gold highlight glides to the selected item
-        let sel_i = items.iter().position(|it| match it.2 { 1 => self.tab == 1 || self.tab == 2, t => self.tab == t });
-        if let Some(i) = sel_i {
-            let gy = motion::glide(ui.ctx(), egui::Id::new("menu_sel"), y + i as f32 * 50.0, 0.22);
-            p.rect_filled(Rect::from_min_size(Pos2::new(rect.left() + 14.0, gy), Vec2::new(rect.width() - 28.0, 46.0)), 12.0, GOLD_BG);
-        }
-        let mut row = |ui: &mut egui::Ui, y: f32, icon: Ico, label: &str, target: u8, badge: bool, selected: bool| {
-            let r = Rect::from_min_size(Pos2::new(rect.left() + 14.0, y), Vec2::new(rect.width() - 28.0, 46.0));
-            let resp = ui.interact(r, egui::Id::new(("menu", target)), Sense::click());
-            if selected && target == 9 { p.rect_filled(r, 12.0, GOLD_BG); } else if !selected && resp.hovered() { p.rect_filled(r, 12.0, Color32::from_rgb(24, 24, 28)); }
-            let col = if selected { GOLD } else { TEXT2 };
-            ico(&p, icon, Pos2::new(r.left() + 26.0, r.center().y), 22.0, col);
-            p.text(Pos2::new(r.left() + 52.0, r.center().y), egui::Align2::LEFT_CENTER, label, f_med(16.0), col);
-            if badge {
-                let c = Pos2::new(r.right() - 20.0, r.center().y);
+        let mut row = |app: &mut App, ui: &mut egui::Ui, y: f32, icon: &str, label: &str, target: u8, badge: bool| {
+            let r = Rect::from_min_size(Pos2::new(rect.left() + 8.0, y), Vec2::new(rect.width() - 16.0, 44.0));
+            let resp = named(ui.interact(r, egui::Id::unique(("menu", target)), Sense::click()), label);
+            let selected = app.tab == target || target == 1 && app.tab == 2;
+            if selected || resp.hovered() { p.rect_filled(r, 5.0, Color32::from_white_alpha(if selected { 23 } else { 13 })); }
+            let x = if wide { r.left() + 22.0 } else { r.center().x };
+            app.icon(&p, icon, Rect::from_center_size(Pos2::new(x, r.center().y), Vec2::splat(28.0)), &resp);
+            if wide { p.text(Pos2::new(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, label, f_med(16.0), if selected || resp.hovered() { CREAM } else { TEXT2 }); }
+            if badge && wide {
+                let c = Pos2::new(r.right() - 18.0, r.center().y);
                 p.circle_filled(c, 10.0, GOLD);
-                p.text(c, egui::Align2::CENTER_CENTER, "1", f_semi(12.0), Color32::from_rgb(26, 18, 4));
+                p.text(c, egui::Align2::CENTER_CENTER, "1", f_semi(12.0), INK);
+            } else if badge { p.circle_filled(r.right_top() + Vec2::new(-10.0, 9.0), 4.0, GOLD); }
+            if (if wide { resp } else { resp.on_hover_text(label) }).clicked() { go = Some(target); }
+        };
+        let mut y = rect.top() + 60.0;
+        for (icon, label, target, badge) in [("home", tl("Início"), 5, false), ("play", tl("Jogar"), 0, false), ("analyse", tl("Analisar"), 1, false), ("", "", 0, false),
+            ("puzzles", tl("Exercícios"), 3, daily_open), ("learn", tl("Aprender"), 4, false), ("games", tl("Jogos"), 6, false)] {
+            if icon.is_empty() {
+                p.hline(rect.left() + 16.0..=rect.right() - 16.0, y + 6.0, Stroke::new(1.0, Color32::from_rgb(42, 40, 37)));
+                y += 13.0;
+                continue;
             }
-            if resp.on_hover_text(label).clicked() { go = Some(target); }
-        };
-        for (icon, label, target, badge) in items {
-            let selected = match target { 1 => self.tab == 1 || self.tab == 2, t => self.tab == t };
-            row(ui, y, icon, label, target, badge, selected);
-            y += 50.0;
+            row(self, ui, y, icon, label, target, badge);
+            y += 44.0;
         }
+        row(self, ui, rect.bottom() - 80.0, "settings", tl("Definições"), 9, false);
+        if wide { p.text(Pos2::new(rect.left() + 16.0, rect.bottom() - 18.0), egui::Align2::LEFT_CENTER, format!("Gambito {}", update::VERSION), f_text(12.0), Color32::from_rgb(119, 115, 109)); }
         // a new version: the button that installs it (and its progress)
-        let (label, frac) = match self.upd() {
-            Upd::Found(r) => (Some(tr!("Atualizar para {}", r.version)), None),
-            Upd::Getting(f) => (Some(tr!("A descarregar… {}%", (f * 100.0).round())), Some(f)),
-            Upd::Restarting => (Some(tl("A reiniciar…").to_string()), Some(1.0)),
-            _ => (None, None),
+        let found = match self.upd() {
+            Upd::Found(r) => Some((tr!("Atualizar para {}", r.version), None)),
+            Upd::Getting(f) => Some((tr!("A descarregar… {}%", (f * 100.0).round()), Some(f))),
+            Upd::Restarting => Some((tl("A reiniciar…").to_string(), Some(1.0))),
+            _ => None,
         };
-        if let Some(label) = label {
-            let r = Rect::from_min_size(Pos2::new(rect.left() + 14.0, rect.bottom() - 124.0), Vec2::new(rect.width() - 28.0, 42.0));
-            let resp = ui.interact(r, egui::Id::new("update_btn"), Sense::click());
-            p.rect_filled(r, 12.0, if resp.hovered() && frac.is_none() { GOLD_HI } else { GOLD });
-            if let Some(f) = frac { p.rect_filled(Rect::from_min_size(r.min, Vec2::new(r.width() * f, r.height())), 12.0, GOLD_LO); }
-            ico(&p, Ico::Download, Pos2::new(r.left() + 24.0, r.center().y), 20.0, Color32::from_rgb(28, 20, 4));
-            p.text(Pos2::new(r.left() + 44.0, r.center().y), egui::Align2::LEFT_CENTER, label, f_semi(14.5), Color32::from_rgb(28, 20, 4));
+        if let Some((label, frac)) = found {
+            let r = Rect::from_min_size(Pos2::new(rect.left() + 8.0, rect.bottom() - 136.0), Vec2::new(rect.width() - 16.0, 44.0));
+            let resp = named(ui.interact(r, egui::Id::unique("update_btn"), Sense::click()), &label);
+            let q = raised(ui, &resp, r, true, 5.0);
+            if let Some(f) = frac { p.rect_filled(Rect::from_min_size(q.min, Vec2::new(q.width() * f, q.height())), 5.0, GOLD_LO); }
+            ico(&p, Ico::Download, if wide { Pos2::new(q.left() + 19.0, q.center().y) } else { q.center() }, 18.0, INK);
+            if wide {
+                let g = p.layout(label, f_semi(13.0), INK, q.width() - 42.0);
+                p.galley(Pos2::new(q.left() + 36.0, q.center().y - g.size().y / 2.0), g, INK);
+            }
             if resp.on_hover_text(tl("Descarrega a versão nova, fecha o Gambito e volta a abri-lo já atualizado.")).clicked() && frac.is_none() { self.start_update(); }
         }
-        row(ui, rect.bottom() - 70.0, Ico::Gear, tl("Definições"), 9, false, self.tab == 9);
-        p.text(Pos2::new(rect.center().x, rect.bottom() - 14.0), egui::Align2::CENTER_CENTER, format!("Gambito {}", update::VERSION), egui::FontId::proportional(12.0), Color32::from_rgb(120, 115, 104));
         match go {
             Some(0) => { self.back_to_game(); self.tab = 0; }
-            Some(3) => { self.tab = 3; if !matches!(&self.mode, Mode::Puzzle(r) if r.lesson.is_none()) { self.next_puzzle(None); } }
-            Some(t) => self.tab = t,
+            Some(t) => {
+                // pressed again, the item goes back to the start of its section
+                if t == 3 { self.pz_hub = true; }
+                if t == 4 && self.tab == 4 { self.leave_lesson(); }
+                // a lesson left open comes back, if its board was taken by something else meanwhile
+                if t == 4 && self.tab != 4 && matches!(&self.mode, Mode::Free | Mode::Puzzle(PuzzleRun { lesson: None, .. })) && let Some(l) = self.lesson { self.open_lesson(l); }
+                if t == 1 { self.an_view = 0; }
+                if t == 6 && self.tab == 6 { self.game = None; }
+                self.tab = t;
+            }
             None => {}
         }
-    }
-
-    // ---------- the board screen ----------
-
-    fn board_screen(&mut self, ui: &mut egui::Ui, content: Rect) {
-        let m = 18.0;
-        let panel_w = (content.width() * 0.34).clamp(PANEL_W.0, PANEL_W.1);
-        let panel = Rect::from_min_max(Pos2::new(content.right() - m - panel_w, content.top() + m), Pos2::new(content.right() - m, content.bottom() - m));
-        let area = Rect::from_min_max(Pos2::new(content.left() + 18.0, content.top() + 12.0), Pos2::new(panel.left() - 18.0, content.bottom() - 12.0));
-        self.board_column(ui, area);
-        self.side_panel(ui, panel);
-    }
-
-    fn board_column(&mut self, ui: &mut egui::Ui, area: Rect) {
-        let game = matches!(self.tab, 0 | 2);
-        let (bar_w, gap, row_h) = (26.0, 10.0, 52.0);
-        let avail_h = area.height() - 2.0 * row_h - 16.0;
-        let avail_w = area.width() - bar_w - gap;
-        let side = ((avail_h.min(avail_w) / 8.0).floor() * 8.0).max(240.0);
-        let group_w = bar_w + gap + side;
-        let x0 = area.left() + ((area.width() - group_w) / 2.0).max(0.0);
-        let y0 = area.top() + ((area.height() - side - 2.0 * row_h - 16.0) / 2.0).max(0.0);
-        let board = Rect::from_min_size(Pos2::new(x0 + bar_w + gap, y0 + row_h + 8.0), Vec2::splat(side));
-        let (top, bottom) = if self.flipped { (Color::White, Color::Black) } else { (Color::Black, Color::White) };
-        let shown = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
-        let p = ui.painter().clone();
-
-        self.player_row(&p, Rect::from_min_size(Pos2::new(board.left(), y0), Vec2::new(side, row_h)), top, &shown, true);
-        ui.scope_builder(egui::UiBuilder::new().max_rect(board), |ui| self.board_ui(ui, side));
-        if game { self.eval_bar(ui, Rect::from_min_size(Pos2::new(x0, board.top()), Vec2::new(bar_w, side))); }
-        self.board_tools(ui, Rect::from_min_size(Pos2::new(board.left(), y0), Vec2::new(side, row_h)), game);
-        let bottom_row = Rect::from_min_size(Pos2::new(board.left(), board.bottom() + 8.0), Vec2::new(side, row_h));
-        self.player_row(&p, bottom_row, bottom, &shown, false);
-        if game || !self.hist.is_empty() { self.nav_buttons(ui, bottom_row); }
-        if game { self.result_card(ui, board); }
     }
 
     /// The notice of `notify`: a pill at the top of the page for a few seconds (a click closes it).
@@ -230,29 +225,113 @@ impl App {
         let Some((text, kind, t0)) = self.toast.clone() else { return };
         let age = self.time - t0;
         if age > LIFE { self.toast = None; return; }
-        ui.ctx().request_repaint();
+        // still while it is only being read: frames for the way in and the way out
+        let wait = if age < 0.3 || age > LIFE - 0.2 { 0.0 } else { LIFE - 0.2 - age };
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait));
         let a = (age / 0.12).min(1.0).min((LIFE - age) / 0.18) as f32; // fade in 120 ms, out 180 ms (leaving is faster)
-        // slides down 24 px with an ease-out in 250 ms: no bounce, and still when animations are off
-        let t = if motion::on() { (age / 0.25).clamp(0.0, 1.0) as f32 } else { 1.0 };
-        let back = motion::ease_out(t);
-        let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("toast")));
-        let g = p.layout(text, egui::FontId::proportional(14.5), CREAM.gamma_multiply(a), 520.0);
-        let size = g.size() + Vec2::new(66.0, 26.0);
+        let back = if motion::on() { motion::ease_out((age / 0.25) as f32) } else { 1.0 };
+        let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("toast")));
+        let g = p.layout(text, f_med(14.5), CREAM.gamma_multiply(a), 520.0);
+        let size = g.size() + Vec2::new(62.0, 24.0);
         let cx = if self.board_on_screen() || self.tab == 3 { self.board_rect.center().x } else { content.center().x };
-        let r = Rect::from_center_size(Pos2::new(cx, content.top() + 26.0 + size.y / 2.0 - (1.0 - back) * 24.0), size);
-        p.rect_filled(r.translate(Vec2::new(0.0, 4.0)), 14.0, Color32::from_black_alpha((90.0 * a) as u8));
-        // 3 = an achievement: gold card with a trophy
-        p.rect_filled(r, 14.0, if kind == 3 { GOLD_CARD } else { CARD2 }.gamma_multiply(a));
-        let (accent, icon) = match kind { 0 => (POS, Ico::CheckCircle), 1 => (Color32::from_rgb(240, 110, 90), Ico::Cross), 3 => (GOLD, Ico::Trophy), _ => (GOLD, Ico::Bolt) };
-        p.rect_stroke(r, 14.0, Stroke::new(if kind == 3 { 1.5 } else { 1.0 }, accent.gamma_multiply(0.55 * a)), egui::StrokeKind::Inside);
-        let ic = Pos2::new(r.left() + 26.0, r.center().y);
-        if kind == 1 { p.circle_stroke(ic, 10.0, Stroke::new(1.6, accent.gamma_multiply(a))); ico(&p, icon, ic, 11.0, accent.gamma_multiply(a)); } else { ico(&p, icon, ic, 22.0, accent.gamma_multiply(a)); }
-        p.galley(Pos2::new(r.left() + 48.0, r.center().y - g.size().y / 2.0), g, CREAM.gamma_multiply(a));
-        // how long it stays: a thin line that runs out along the bottom
-        let left = (1.0 - age / LIFE).clamp(0.0, 1.0) as f32;
-        let line = Rect::from_min_size(Pos2::new(r.left() + 14.0, r.bottom() - 4.0), Vec2::new((r.width() - 28.0) * left, 2.0));
-        p.rect_filled(line, 1.0, accent.gamma_multiply(0.6 * a));
+        let r = Rect::from_center_size(Pos2::new(cx, content.top() + 18.0 + size.y / 2.0 - (1.0 - back) * 24.0), size);
+        p.rect_filled(r.translate(Vec2::new(0.0, 3.0)), 10.0, Color32::from_black_alpha((90.0 * a) as u8));
+        p.rect_filled(r, 10.0, FACE.gamma_multiply(a));
+        let (accent, icon) = match kind { 0 => (POS, Ico::CheckCircle), 1 => (NEG, Ico::Cross), 3 => (GOLD, Ico::Trophy), _ => (GOLD, Ico::Bolt) };
+        p.rect_stroke(r, 10.0, Stroke::new(1.0, accent.gamma_multiply(0.6 * a)), egui::StrokeKind::Inside);
+        ico(&p, icon, Pos2::new(r.left() + 25.0, r.center().y), if kind == 1 { 14.0 } else { 21.0 }, accent.gamma_multiply(a));
+        p.galley(Pos2::new(r.left() + 45.0, r.center().y - g.size().y / 2.0), g, CREAM.gamma_multiply(a));
         if ui.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|q| r.contains(q))) { self.toast = None; }
+    }
+
+    // ---------- the board and its panel ----------
+
+    /// Where the panel goes, and the room left for the board.
+    pub(crate) fn split(content: Rect) -> (Rect, Rect) {
+        let w = ((content.width() + 170.0) * 0.3).clamp(360.0, 440.0);
+        let panel = Rect::from_min_max(Pos2::new(content.right() - 20.0 - w, content.top() + 20.0), content.max - Vec2::splat(20.0));
+        (Rect::from_min_max(content.min + Vec2::new(24.0, 16.0), Pos2::new(panel.left() - 20.0, content.bottom() - 16.0)), panel)
+    }
+
+    fn board_screen(&mut self, ui: &mut egui::Ui, content: Rect) {
+        let (area, panel) = Self::split(content);
+        self.board_column(ui, area);
+        match self.tab { 3 => self.puzzle_panel(ui, panel), 4 => self.lesson_panel(ui, panel), _ => self.side_panel(ui, panel) }
+    }
+
+    fn board_column(&mut self, ui: &mut egui::Ui, area: Rect) {
+        if !matches!(self.tab, 0 | 2) {
+            // puzzles and lessons: only the board
+            let side = ((area.width().min(area.height()) / 8.0).floor() * 8.0).max(240.0);
+            let board = Rect::from_center_size(area.center(), Vec2::splat(side));
+            let board = Rect::from_min_size(Pos2::new(board.left().round(), board.top().round()), board.size());
+            ui.scope_builder(egui::UiBuilder::new().max_rect(board), |ui| self.board_ui(ui, side));
+            if let Mode::Puzzle(r) = &self.mode && r.done {
+                ui.painter().rect_stroke(board, 4.0, Stroke::new(3.0, if r.failed { NEG } else { POS }), egui::StrokeKind::Outside);
+            }
+            return;
+        }
+        let (board, top_row, bottom_row) = self.board_group(ui, area);
+        let (top, bottom) = if self.flipped { (Color::White, Color::Black) } else { (Color::Black, Color::White) };
+        let shown = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
+        for (r, c, up) in [(top_row, top, true), (bottom_row, bottom, false)] {
+            let (name, sub) = (self.player_name(c), self.player_sub(c, &shown, up));
+            self.strip(ui, r, c, &name, &sub, shown.turn() == c && !shown.is_game_over());
+        }
+        ui.scope_builder(egui::UiBuilder::new().max_rect(board), |ui| self.board_ui(ui, board.width()));
+        self.result_card(ui, board);
+    }
+
+    /// The evaluation bar and the places of the board and of the two players.
+    fn board_group(&mut self, ui: &mut egui::Ui, area: Rect) -> (Rect, Rect, Rect) {
+        const ROW: f32 = 48.0; // a player (40) and the gap to the board
+        let side = (((area.height() - 2.0 * ROW).min(area.width() - 28.0) / 8.0).floor() * 8.0).max(240.0);
+        let x = (area.left() + 28.0 + ((area.width() - 28.0 - side) / 2.0).max(0.0)).round();
+        let y = (area.top() + ROW + ((area.height() - 2.0 * ROW - side) / 2.0).max(0.0)).round();
+        let board = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(side));
+        self.eval_bar(ui, Rect::from_min_size(Pos2::new(x - 28.0, y), Vec2::new(20.0, side)));
+        (board, Rect::from_min_size(Pos2::new(x, y - ROW), Vec2::new(side, 40.0)), Rect::from_min_size(Pos2::new(x, board.bottom() + 8.0), Vec2::new(side, 40.0)))
+    }
+
+    fn strip(&self, ui: &egui::Ui, r: Rect, c: Color, name: &str, sub: &str, turn: bool) {
+        let p = ui.painter();
+        let av = Rect::from_min_size(r.min, Vec2::splat(40.0));
+        p.rect_filled(av, 3.0, Color32::from_white_alpha(13));
+        p.image(self.piece(shakmaty::Piece { color: c, role: Role::King }), av.shrink(3.0), UV, Color32::WHITE);
+        // "Name (1500)": the rating in grey
+        let (who, elo) = name.rsplit_once(" (").map_or((name, String::new()), |(n, e)| (n, format!("({e}")));
+        let g = fit(ui, who.to_string(), f_med(14.5), CREAM, r.width() - 130.0);
+        let (x, y) = (av.right() + 10.0, r.center().y - if sub.is_empty() { 0.0 } else { 9.0 });
+        let w = g.size().x;
+        p.galley(Pos2::new(x, y - g.size().y / 2.0), g, CREAM);
+        p.text(Pos2::new(x + w + 6.0, y), egui::Align2::LEFT_CENTER, elo, f_text(14.0), MUTED);
+        p.text(Pos2::new(x, r.center().y + 10.0), egui::Align2::LEFT_CENTER, sub, f_text(12.5), MUTED);
+        if turn { p.circle_filled(Pos2::new(av.left() - 18.0, av.center().y), 3.5, POS); }
+    }
+
+    /// White's share of the bar, animated towards the latest evaluation; the number sits on the side that is better.
+    fn eval_bar(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let idx = self.view.unwrap_or(self.hist.len());
+        let shown = self.pos_at(idx);
+        let mate = shown.is_checkmate().then(|| shown.turn() == Color::Black); // who won
+        let target = if self.tab == 1 { 50.0 } else if let Some(w) = mate { if w { 100.0 } else { 0.0 } } else { match self.review.as_ref().and_then(|r| r.series.get(idx)) {
+            Some(w) => *w,
+            None if self.eval_mate => if self.eval_cp > 0 { 100.0 } else { 0.0 },
+            None => win_pct(self.eval_cp as f64) as f32,
+        } };
+        let dt = ui.input(|i| i.stable_dt).min(0.1);
+        self.eval_shown += (target - self.eval_shown) * (dt * 7.0).min(1.0);
+        if motion::on() && (target - self.eval_shown).abs() > 0.15 { ui.ctx().request_repaint(); } else { self.eval_shown = target; }
+        let p = ui.painter();
+        p.rect_filled(rect, 4.0, FACE);
+        let wr = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - rect.height() * self.eval_shown / 100.0), rect.max);
+        let top = if wr.height() > rect.height() - 4.0 { 4 } else { 0 };
+        p.rect_filled(wr, egui::CornerRadius { nw: top, ne: top, sw: 4, se: 4 }, IVORY);
+        let txt = if self.tab == 1 { "0.0".into() } else if let Some(w) = mate { if w { "1-0" } else { "0-1" }.to_string() }
+            else if self.eval_mate && self.review.is_none() { format!("M{}", self.hints.first().map_or(0, |h| h.ev.trim_start_matches(['+', '-', '#']).parse::<i32>().unwrap_or(0))) }
+            else { format!("{:.1}", (cp_of_win(target) / 100.0).abs().min(99.0)) };
+        if target >= 50.0 { p.text(rect.center_bottom() - Vec2::new(0.0, 5.0), egui::Align2::CENTER_BOTTOM, txt, f_med(10.0), Color32::from_rgb(40, 37, 32)); }
+        else { p.text(rect.center_top() + Vec2::new(0.0, 5.0), egui::Align2::CENTER_TOP, txt, f_med(10.0), CREAM); }
     }
 
     /// End of the game: a card over the board with the result and what to do next.
@@ -262,151 +341,221 @@ impl App {
         // it waits for the mate to be seen: the piece lands, the king falls, and then the card
         let t0 = t0 + if !motion::on() { 0.0 } else if self.pos.is_checkmate() { 1.25 } else { 0.35 };
         if self.time < t0 { ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((t0 - self.time).max(0.01))); return; }
-        let t = if motion::on() { ((self.time - t0) / 0.26).clamp(0.0, 1.0) as f32 } else { 1.0 };
-        if t < 1.0 { ui.ctx().request_repaint(); }
-        let ease = 1.0 - (1.0 - t).powi(3);
-        ui.scope(|ui| { ui.set_opacity(ease); self.result_card_body(ui, board, (title, line, kind), t0, ease); });
-    }
-
-    fn result_card_body(&mut self, ui: &mut egui::Ui, board: Rect, (title, line, kind): (String, String, u8), t0: f64, ease: f32) {
-        let p = ui.painter().clone();
-        p.rect_filled(board, crate::skin::corner(board), Color32::from_black_alpha((100.0 * ease) as u8));
-        let w = (board.width() * 0.62).clamp(270.0, 340.0);
-        let card = Rect::from_center_size(board.center() + Vec2::new(0.0, (1.0 - ease) * 16.0), Vec2::new(w, 256.0));
-        p.rect_filled(card.translate(Vec2::new(0.0, 8.0)).expand(4.0), 22.0, Color32::from_black_alpha(90));
-        p.rect_filled(card, 18.0, CARD);
-        p.rect_stroke(card, 18.0, Stroke::new(1.0, if kind == 0 { GOLD_LINE } else { LINE2 }), egui::StrokeKind::Inside);
-        if kind == 0 && self.time - t0 < 2.5 { // a win: gold confetti, once
-            motion::confetti(&p, board, (self.time - t0) as f32, &[GOLD, CREAM, GREEN]);
-            ui.ctx().request_repaint();
-        }
-        let c = Pos2::new(card.center().x, card.top() + 48.0);
-        match kind {
-            0 => { p.circle_filled(c, 26.0, GOLD_BG); p.circle_stroke(c, 26.0, Stroke::new(1.5, GOLD_LINE)); ico(&p, Ico::Trophy, c, 28.0, GOLD); }
-            1 => { p.circle_filled(c, 26.0, Color32::from_rgb(48, 22, 22)); ico(&p, Ico::Flag, c, 26.0, Color32::from_rgb(240, 110, 90)); }
-            _ => { p.circle_filled(c, 26.0, ELEV); p.text(c, egui::Align2::CENTER_CENTER, "½", f_semi(24.0), CREAM); }
-        }
-        p.text(Pos2::new(card.center().x, card.top() + 96.0), egui::Align2::CENTER_CENTER, title, f_semi(22.0), CREAM);
-        let g = p.layout(line, egui::FontId::proportional(14.0), MUTED, w - 48.0);
-        let gw = g.size().x;
-        p.galley(Pos2::new(card.center().x - gw / 2.0, card.top() + 114.0), g, MUTED);
-        let x = Rect::from_center_size(card.right_top() + Vec2::new(-24.0, 24.0), Vec2::splat(28.0));
-        let xr = ui.interact(x, egui::Id::new("result_x"), Sense::click());
-        ico(&p, Ico::Cross, x.center(), 14.0, if xr.hovered() { CREAM } else { MUTED });
-        if xr.on_hover_text(tl("Fechar")).clicked() { self.result = None; }
-        let bw = w - 40.0;
-        let review = Rect::from_min_size(Pos2::new(card.left() + 20.0, card.bottom() - 108.0), Vec2::new(bw, 44.0));
-        let again = Rect::from_min_size(Pos2::new(card.left() + 20.0, card.bottom() - 56.0), Vec2::new(bw, 40.0));
-        if ui.scope_builder(egui::UiBuilder::new().max_rect(review), |ui| gold_btn(ui, tl("Ver a análise"), Some(Ico::Bars), Vec2::new(bw, 44.0))).inner {
-            self.panel_tab = 2;
-            self.result = None;
-        }
-        if ui.scope_builder(egui::UiBuilder::new().max_rect(again), |ui| dark_btn(ui, tl("Novo jogo"), Some(Ico::Restart), Vec2::new(bw, 40.0), false)).inner {
-            self.result = None;
-            self.new_menu = true;
+        let face = ["m-festa", "m-calmo", "m-normal"][kind as usize];
+        let pick = self.over_card(ui, board, t0, face, kind == 0, (&title, &line, ""), (tl("Ver a análise"), tl("Novo jogo")));
+        match pick {
+            Some(0) => { self.panel_tab = 2; self.result = None; }
+            Some(1) => { self.result = None; self.menu = 1; }
+            Some(_) => self.result = None,
+            None => {}
         }
     }
 
-    fn player_row(&self, p: &egui::Painter, rect: Rect, c: Color, shown: &Chess, top: bool) {
-        let av = Rect::from_min_size(Pos2::new(rect.left(), rect.center().y - 20.0), Vec2::splat(40.0));
-        self.piece_tile(p, av, shakmaty::Piece { color: c, role: Role::King });
-        let (name, sub) = (self.player_name(c), self.player_sub(c, shown, top));
-        let x = av.right() + 12.0;
-        let turn = shown.turn() == c && !shown.is_game_over();
-        if sub.is_empty() {
-            p.text(Pos2::new(x, rect.center().y), egui::Align2::LEFT_CENTER, name, f_semi(17.0), CREAM);
-        } else {
-            p.text(Pos2::new(x, rect.center().y - 9.0), egui::Align2::LEFT_CENTER, name, f_semi(17.0), CREAM);
-            p.text(Pos2::new(x, rect.center().y + 11.0), egui::Align2::LEFT_CENTER, sub, egui::FontId::proportional(13.0), MUTED);
-        }
-        if turn { p.circle_filled(Pos2::new(av.left() - 9.0, av.center().y), 3.5, POS); }
-    }
-
-    /// White's share of the bar, animated towards the latest evaluation; the number sits on the side that is better.
-    fn eval_bar(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        let idx = self.view.unwrap_or(self.hist.len());
-        let shown = self.pos_at(idx);
-        let mate = shown.is_checkmate().then(|| shown.turn() == Color::Black); // who won
-        let target = if let Some(w) = mate { if w { 100.0 } else { 0.0 } } else { match self.review.as_ref().and_then(|r| r.series.get(idx)) {
-            Some(w) => *w,
-            None if self.eval_mate => if self.eval_cp > 0 { 100.0 } else { 0.0 },
-            None => win_pct(self.eval_cp as f64) as f32,
-        } };
-        let dt = ui.input(|i| i.stable_dt).min(0.1);
-        self.eval_shown += (target - self.eval_shown) * (dt * 7.0).min(1.0);
-        if (target - self.eval_shown).abs() > 0.15 { ui.ctx().request_repaint(); } else { self.eval_shown = target; }
-        let p = ui.painter();
-        p.rect_filled(rect, 8.0, Color32::from_rgb(43, 43, 48));
-        let white_h = rect.height() * self.eval_shown / 100.0;
-        let wr = Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - white_h), rect.max);
-        p.rect_filled(wr, egui::CornerRadius { nw: if white_h > rect.height() - 8.0 { 8 } else { 0 }, ne: if white_h > rect.height() - 8.0 { 8 } else { 0 }, sw: 8, se: 8 }, Color32::from_rgb(245, 239, 225));
-        let txt = if let Some(w) = mate { if w { "1-0" } else { "0-1" }.to_string() } else if self.eval_mate && self.review.is_none() { format!("M{}", self.hints.first().map_or(0, |h| h.ev.trim_start_matches(['+', '-', '#']).trim_start_matches('#').parse::<i32>().unwrap_or(0))) }
-            else { format!("{:.1}", (cp_of_win(target) / 100.0).abs().min(99.0)) };
-        if target >= 50.0 {
-            p.text(Pos2::new(rect.center().x, rect.bottom() - 10.0), egui::Align2::CENTER_BOTTOM, txt, f_semi(11.0), Color32::from_rgb(20, 20, 20));
-        } else {
-            p.text(Pos2::new(rect.center().x, rect.top() + 10.0), egui::Align2::CENTER_TOP, txt, f_semi(11.0), CREAM);
-        }
-    }
-
-    /// Square button of the column next to the board. kind: 0 normal, 1 primary (gold), 2 switched on.
-    fn tool(&self, ui: &mut egui::Ui, rect: Rect, icon: Ico, tip: &str, kind: u8) -> bool {
-        let resp = ui.interact(rect, egui::Id::new(("tool", tip)), Sense::click());
-        let p = ui.painter();
-        let hot = resp.hovered();
-        let (fill, stroke, fg) = match kind {
-            1 => (if hot { GOLD_HI } else { GOLD }, Stroke::NONE, Color32::from_rgb(26, 18, 4)),
-            2 => (GOLD_BG, Stroke::new(1.5, GOLD_LINE), GOLD),
-            _ => (if hot { Color32::from_rgb(36, 36, 41) } else { ELEV }, Stroke::new(1.0, LINE2), CREAM),
-        };
-        let r = rect.scale_from_center(motion::press(ui.ctx(), &resp));
-        p.rect_filled(r, 10.0, fill);
-        p.rect_stroke(r, 10.0, stroke, egui::StrokeKind::Inside);
-        ico(p, icon, r.center(), 20.0, fg);
-        resp.on_hover_text(tip).clicked()
-    }
-
-    fn board_tools(&mut self, ui: &mut egui::Ui, row: Rect, game: bool) {
-        // from the right: the buttons next to the top player's name
-        let b = |i: f32| Rect::from_min_size(Pos2::new(row.right() - 40.0 - i * 48.0, row.center().y - 20.0), Vec2::splat(40.0));
-        if !game {
-            if self.tool(ui, b(0.0), Ico::Flip, tl("Virar o tabuleiro (F)"), 0) { self.flipped = !self.flipped; }
-            return;
-        }
-        if self.tool(ui, b(0.0), Ico::Restart, tl("Novo jogo"), 1) { self.new_menu = !self.new_menu; }
-        if self.tool(ui, b(1.0), Ico::Flip, tl("Virar o tabuleiro (F)"), 0) { self.flipped = !self.flipped; }
-        if self.tool(ui, b(2.0), Ico::Users, tl("Jogar os dois lados, sem engine"), if self.both { 2 } else { 0 }) {
-            self.both = !self.both;
-            self.thinking = false;
-            self.after_move();
-        }
-        if self.tool(ui, b(3.0), Ico::Turn, tl("Trocar de quem é a vez (brancas / pretas)"), 0) { self.swap_turn(); }
-        if self.new_menu {
-            let anchor = b(0.0).right_bottom() + Vec2::new(-236.0, 8.0);
-            let mut pick = None;
-            let area = egui::Area::new(egui::Id::new("newgame")).fixed_pos(anchor).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
-                egui::Frame::new().fill(CARD2).stroke(Stroke::new(1.0, LINE2)).corner_radius(14.0).inner_margin(8.0).show(ui, |ui| {
-                    ui.set_width(220.0);
-                    ui.label(med(tl("Novo jogo"), 15.0).color(MUTED));
-                    for (k, label) in [tl("Jogar de brancas"), tl("Jogar de pretas"), tl("Os dois lados")].iter().enumerate() {
-                        if ui.add(egui::Button::new(med(*label, 16.0)).frame(false).min_size(Vec2::new(204.0, 40.0))).clicked() { pick = Some(k); }
-                    }
-                });
+    /// The card that closes a game: the mascot, what happened (title, line, big score) and two buttons. Returns the
+    /// button pressed (2 = closed).
+    pub(crate) fn over_card(&mut self, ui: &mut egui::Ui, board: Rect, t0: f64, face: &'static str, party: bool, (title, line, big): (&str, &str, &str), (main, other): (&str, &str)) -> Option<u8> {
+        let t = if motion::on() { motion::ease_out(((self.time - t0) / 0.26) as f32) } else { 1.0 };
+        if self.time - t0 < 0.3 { ui.ctx().request_repaint(); }
+        ui.scope(|ui| {
+            ui.set_opacity(t);
+            let p = ui.painter().clone();
+            p.rect_filled(board, skin::corner(board), Color32::from_black_alpha(140));
+            if party && self.time - t0 < 2.5 { motion::confetti(&p, board, (self.time - t0) as f32, &[GOLD, CREAM, POS]); ui.ctx().request_repaint(); }
+            let w = (board.width() * 0.7).min(320.0);
+            let g = p.layout(line.to_string(), f_text(14.0), TEXT2, w - 44.0);
+            let h = 214.0 + g.size().y + if big.is_empty() { 0.0 } else { 46.0 } + if other.is_empty() { 0.0 } else { 48.0 };
+            let card = Rect::from_center_size(board.center() + Vec2::new(0.0, (1.0 - t) * 16.0), Vec2::new(w, h));
+            p.rect_filled(card.translate(Vec2::new(0.0, 6.0)), 10.0, Color32::from_black_alpha(100));
+            p.rect_filled(card, 10.0, PANEL);
+            p.rect_stroke(card, 10.0, Stroke::new(1.0, if party { GOLD_LINE } else { LINE2 }), egui::StrokeKind::Inside);
+            self.mascot(&p, face, Rect::from_center_size(Pos2::new(card.center().x, card.top() + 62.0), Vec2::splat(96.0)));
+            let mut y = card.top() + 128.0;
+            p.text(Pos2::new(card.center().x, y), egui::Align2::CENTER_CENTER, title, f_semi(20.0), CREAM);
+            y += 18.0;
+            if !big.is_empty() { p.text(Pos2::new(card.center().x, y + 20.0), egui::Align2::CENTER_CENTER, big, f_semi(36.0), GOLD); y += 46.0; }
+            p.galley(Pos2::new(card.center().x - g.size().x / 2.0, y), g, TEXT2);
+            let x = Rect::from_center_size(card.right_top() + Vec2::new(-22.0, 22.0), Vec2::splat(28.0));
+            let xr = named(ui.interact(x, egui::Id::unique("over_x"), Sense::click()), tl("Fechar"));
+            ico(&p, Ico::Cross, x.center(), 13.0, if xr.hovered() { CREAM } else { MUTED });
+            let mut pick = xr.clicked().then_some(2);
+            let b = Rect::from_min_max(Pos2::new(card.left() + 20.0, card.bottom() - if other.is_empty() { 60.0 } else { 108.0 }), card.max - Vec2::splat(16.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(b), |ui| {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                if gold_btn(ui, main, None, Vec2::new(w - 40.0, 42.0)) { pick = Some(0); }
+                if !other.is_empty() && dark_btn(ui, other, None, Vec2::new(w - 40.0, 38.0), false) { pick = Some(1); }
             });
-            let outside = ui.input(|i| i.pointer.any_click()) && !area.response.hovered() && !b(0.0).contains(ui.input(|i| i.pointer.interact_pos().unwrap_or_default()));
-            match pick {
-                Some(2) => { self.both = true; self.new_game(Color::White); self.new_menu = false; }
-                Some(k) => { self.both = false; self.new_game(if k == 0 { Color::White } else { Color::Black }); self.new_menu = false; }
-                None if outside => self.new_menu = false,
-                None => {}
+            pick
+        }).inner
+    }
+
+    /// The frame every panel shares: a dark head with an icon and a title, and the way back. Returns (back, the rest).
+    pub(crate) fn panel_head(&mut self, ui: &mut egui::Ui, rect: Rect, icon: &str, title: &str, back: bool) -> (bool, Rect) {
+        let p = ui.painter().clone();
+        p.rect_filled(rect, 5.0, PANEL);
+        let head = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 48.0));
+        p.rect_filled(head, egui::CornerRadius { nw: 5, ne: 5, sw: 0, se: 0 }, HEAD);
+        let g = fit(ui, title.to_string(), f_semi(17.0), CREAM, head.width() - 140.0);
+        let x = head.center().x - (g.size().x + 34.0) / 2.0;
+        self.pic(&p, icon, Rect::from_center_size(Pos2::new(x + 13.0, head.center().y), Vec2::splat(26.0)));
+        p.galley(Pos2::new(x + 34.0, head.center().y - g.size().y / 2.0), g, CREAM);
+        let mut out = false;
+        if back {
+            let r = Rect::from_min_size(head.min, Vec2::new(44.0, 48.0));
+            let resp = named(ui.interact(r, egui::Id::unique("panel_back"), Sense::click()), tl("Voltar"));
+            ico(&p, Ico::ChevL, r.center(), 18.0, if resp.hovered() { CREAM } else { MUTED });
+            out = resp.clicked();
+        }
+        (out, Rect::from_min_max(head.left_bottom(), rect.max))
+    }
+
+    /// The scrolling part of a panel, and the dark foot below it (`foot_h` 0 = none), where its buttons are.
+    pub(crate) fn panel_parts(&mut self, ui: &mut egui::Ui, rest: Rect, salt: impl std::hash::Hash + std::fmt::Debug, foot_h: f32, body: &mut dyn FnMut(&mut Self, &mut egui::Ui), foot: &mut dyn FnMut(&mut Self, &mut egui::Ui)) {
+        let cut = rest.bottom() - foot_h;
+        if foot_h > 0.0 {
+            let f = Rect::from_min_max(Pos2::new(rest.left(), cut), rest.max);
+            ui.painter().rect_filled(f, egui::CornerRadius { nw: 0, ne: 0, sw: 5, se: 5 }, HEAD);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(f.shrink(12.0)), |ui| { ui.spacing_mut().item_spacing = Vec2::splat(8.0); foot(self, ui) });
+        }
+        let b = Rect::from_min_max(rest.min, Pos2::new(rest.right(), cut));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(b), |ui| {
+            ui.set_clip_rect(b);
+            egui::ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).show(ui, |ui| {
+                egui::Frame::new().inner_margin(egui::Margin { left: 12, right: 14, top: 14, bottom: 16 }).show(ui, |ui| { ui.set_width(ui.available_width()); body(self, ui) });
+            });
+        });
+    }
+
+    fn side_panel(&mut self, ui: &mut egui::Ui, rect: Rect) {
+        let (icon, title) = match &self.loaded {
+            _ if self.main.is_some() || self.loaded.is_some() || self.review.is_some() => ("analyse", tl("Análise da partida").to_string()),
+            _ if self.both => ("analyse", tl("Análise livre").into()),
+            _ => ("play", tr!("Partida contra {}", self.engines[self.opp].name)),
+        };
+        let (_, rest) = self.panel_head(ui, rect, icon, &title, false);
+        let p = ui.painter().clone();
+        if let Some((kind, i, n)) = self.game_pos() { // one of a list: the one before and the next
+            for (k, x, to) in [(Ico::ChevL, rect.left() + 22.0, i.checked_sub(1)), (Ico::ChevR, rect.right() - 22.0, (i + 1 < n).then_some(i + 1))] {
+                let Some(to) = to else { continue };
+                let r = Rect::from_center_size(Pos2::new(x, rect.top() + 24.0), Vec2::splat(40.0));
+                let tip = if to < i { tl("Partida anterior") } else { tl("Partida seguinte") };
+                let resp = named(ui.interact(r, egui::Id::unique(("gnav", to < i)), Sense::click()), tip);
+                ico(&p, k, r.center(), 16.0, if resp.hovered() { CREAM } else { MUTED });
+                if resp.on_hover_text(format!("{tip} ({} / {n})", to + 1)).clicked() { self.open_game(kind, to); }
             }
         }
+        // tabs: the open one has the colour of the panel
+        let w = rest.width() / 3.0;
+        p.rect_filled(Rect::from_min_size(rest.min, Vec2::new(rest.width(), 54.0)), 0.0, HEAD);
+        for (k, (icon, name)) in [(Ico::List, tl("Lances")), (Ico::Bulb, tl("Sugestões")), (Ico::Bars, tl("Análise"))].into_iter().enumerate() {
+            let r = Rect::from_min_size(rest.min + Vec2::new(k as f32 * w, 0.0), Vec2::new(w, 54.0));
+            let resp = named(ui.interact(r, egui::Id::unique(("ptab", k)), Sense::click()), name);
+            let on = self.panel_tab == k as u8;
+            if on { p.rect_filled(r, egui::CornerRadius { nw: 5, ne: 5, sw: 0, se: 0 }, PANEL); }
+            let col = if on || resp.hovered() { CREAM } else { Color32::from_rgb(150, 148, 145) };
+            ico(&p, icon, r.center() - Vec2::new(0.0, 9.0), 20.0, if on { GOLD } else { col });
+            p.text(r.center() + Vec2::new(0.0, 12.0), egui::Align2::CENTER_CENTER, name, f_med(12.5), col);
+            if resp.clicked() { self.panel_tab = k as u8; }
+        }
+        let rest = Rect::from_min_max(rest.min + Vec2::new(0.0, 54.0), rest.max);
+        let tab = self.panel_tab;
+        self.panel_parts(ui, rest, ("panel", tab), 118.0, &mut |s, ui| match tab { 0 => s.tab_moves(ui), 1 => s.tab_hints(ui), _ => s.tab_analysis(ui) }, &mut |s, ui| s.panel_foot(ui));
+    }
+
+    /// The way through the game, and what can be done with it.
+    fn panel_foot(&mut self, ui: &mut egui::Ui) {
+        let cur = self.view.unwrap_or(self.hist.len());
+        let bw = (ui.available_width() - 32.0) / 5.0;
+        ui.horizontal(|ui| {
+            for (k, (icon, tip)) in [(Ico::SkipPrev, tl("Início da partida (Home)")), (Ico::ChevL, tl("Lance anterior (←)")), (if self.playing { Ico::Pause } else { Ico::Play }, tl("Reproduzir")),
+                (Ico::ChevR, tl("Lance seguinte (→)")), (Ico::SkipNext, tl("Fim da partida (End)"))].into_iter().enumerate() {
+                if !icon_btn(ui, icon, Vec2::new(bw, 44.0), false, true, tip) { continue; }
+                let play = k == 2 && !self.playing;
+                self.playing = false;
+                match k {
+                    0 => self.goto(0),
+                    1 => self.goto(cur.saturating_sub(1)),
+                    2 => if play { if cur >= self.hist.len() { self.goto(0) } self.playing = true; self.play_t = self.time; },
+                    3 => self.goto(cur + 1),
+                    _ => self.goto(usize::MAX),
+                }
+            }
+        });
+        let live = matches!(self.mode, Mode::Free) && !self.both && !self.finished();
+        let mut anchor = [Pos2::ZERO; 2];
+        ui.horizontal(|ui| {
+            anchor[0] = ui.cursor().left_top();
+            if dark_btn(ui, tl("Novo jogo"), Some(Ico::Restart), Vec2::new(ui.available_width() - 4.0 * 48.0, 40.0), false) { self.menu = if self.menu == 1 { 0 } else { 1 }; self.menu_t = self.time; }
+            let b = Vec2::splat(40.0);
+            if icon_btn(ui, Ico::Flip, b, false, true, tl("Virar o tabuleiro (F)")) { self.flipped = !self.flipped; }
+            if icon_btn(ui, Ico::Undo, b, false, !self.hist.is_empty() && (self.main.is_some() || self.loaded.is_none() && self.review.is_none()), tl("Desfazer")) { self.undo(); }
+            if icon_btn(ui, Ico::Flag, b, false, live && self.hist.len() >= 2, tl("Desistir")) { self.resign(); }
+            anchor[1] = ui.cursor().left_top() + Vec2::new(40.0, 0.0);
+            if icon_btn(ui, Ico::Dots, b, self.menu == 2, true, tl("Mais opções")) { self.menu = if self.menu == 2 { 0 } else { 2 }; self.menu_t = self.time; }
+        });
+        if self.menu > 0 { self.board_menu(ui, anchor[self.menu as usize - 1] - Vec2::new(0.0, 8.0)); }
+    }
+
+    /// The two menus of the panel's foot: 1 a new game, 2 the rest.
+    fn board_menu(&mut self, ui: &mut egui::Ui, at: Pos2) {
+        let item = |ui: &mut egui::Ui, icon: Ico, label: &str, on: bool| {
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
+            if resp.hovered() { ui.painter().rect_filled(r, 5.0, FACE); }
+            ico(ui.painter(), icon, Pos2::new(r.left() + 19.0, r.center().y), 18.0, if on { GOLD } else { TEXT2 });
+            ui.painter().text(Pos2::new(r.left() + 38.0, r.center().y), egui::Align2::LEFT_CENTER, label, f_text(14.0), CREAM);
+            if on { ico(ui.painter(), Ico::CheckCircle, Pos2::new(r.right() - 16.0, r.center().y), 16.0, GOLD); }
+            named(resp, label).clicked()
+        };
+        let kind = self.menu;
+        let editing = self.import.as_ref().is_some_and(|i| i.edit);
+        let mut pick = None;
+        let area = egui::Area::new(egui::Id::unique("board_menu")).fixed_pos(at).pivot(if kind == 1 { egui::Align2::LEFT_BOTTOM } else { egui::Align2::RIGHT_BOTTOM }).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
+            egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, LINE2)).corner_radius(10.0).inner_margin(6.0).show(ui, |ui| {
+                ui.set_width(250.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                if kind == 1 {
+                    for (k, (icon, label)) in [(Ico::King, tl("Jogar de brancas")), (Ico::King, tl("Jogar de pretas")), (Ico::Users, tl("Os dois lados"))].into_iter().enumerate() { if item(ui, icon, label, false) { pick = Some(k as u8); } }
+                    ui.add_space(4.0);
+                    if item(ui, Ico::Sliders, &format!("{} · Elo {}", self.engines[self.opp].name, self.elo), false) { pick = Some(3); }
+                    return;
+                }
+                if item(ui, Ico::Users, tl("Jogar os dois lados"), self.both) { pick = Some(4); }
+                if item(ui, Ico::Turn, tl("Trocar a vez"), false) { pick = Some(5); }
+                if item(ui, Ico::Pencil, if editing { tl("Fechar editor") } else { tl("Editar tabuleiro") }, editing) { pick = Some(6); }
+                if item(ui, Ico::Image, tl("Importar imagem"), false) { pick = Some(7); }
+                if item(ui, Ico::Copy, tl("Copiar PGN"), false) { pick = Some(8); }
+                if item(ui, Ico::Copy, tl("Copiar FEN"), false) { pick = Some(9); }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    egui::Frame::new().fill(FACE).corner_radius(5.0).inner_margin(egui::Margin::symmetric(6, 2)).show(ui, |ui| ui.label(text("Ctrl V", 11.5, TEXT2)));
+                    ui.label(text(tl("cola um print ou um PGN"), 12.5, MUTED));
+                });
+                ui.add_space(4.0);
+            });
+        });
+        let outside = self.time > self.menu_t && ui.input(|i| i.pointer.any_click()) && !area.response.contains_pointer();
+        if pick.is_some() || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) { self.menu = 0; }
+        match pick {
+            Some(k @ 0..=2) => { self.both = k == 2; self.new_game(if k == 1 { Color::Black } else { Color::White }); self.both = k == 2; self.panel_tab = 0; }
+            Some(3) => { self.settings_at = Some(3); self.tab = 9; }
+            Some(4) => { self.both = !self.both; self.thinking = false; self.after_move(); }
+            Some(5) => self.swap_turn(),
+            Some(6) => if editing { self.import = None; self.brush = None; } else { self.start_edit(); self.panel_tab = 0; },
+            Some(7) => self.pick_file(),
+            Some(8) => if !self.mvs.is_empty() { ui.ctx().copy_text(self.export_pgn()); self.notify(0, tl("PGN copiado para a área de transferência.")); },
+            Some(_) => { ui.ctx().copy_text(fen_of(self.pos_at(self.view.unwrap_or(self.hist.len())))); self.notify(0, tl("FEN copiado para a área de transferência.")); }
+            None => {}
+        }
+    }
+
+    fn pick_file(&mut self) {
+        if let Some(p) = rfd::FileDialog::new().add_filter(tl("Imagem ou PGN"), &["png", "jpg", "jpeg", "webp", "pgn", "txt"]).pick_file() { self.open_file(&p); self.panel_tab = 0; }
     }
 
     /// Whose turn it is, switched on the position on the board (kept if it stays legal).
     fn swap_turn(&mut self) {
-        let shown = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
-        let mut setup = shown.to_setup(EnPassantMode::Legal);
+        let mut setup = self.pos_at(self.view.unwrap_or(self.hist.len())).to_setup(EnPassantMode::Legal);
         setup.turn = !setup.turn;
         setup.ep_square = None;
         match Chess::from_setup(setup, CastlingMode::Standard) {
@@ -425,228 +574,84 @@ impl App {
         }
     }
 
-    fn nav_buttons(&mut self, ui: &mut egui::Ui, row: Rect) {
-        let cur = self.view.unwrap_or(self.hist.len());
-        let icons = [(Ico::SkipPrev, tl("Início da partida (Home)")), (Ico::ChevL, tl("Lance anterior (←)")), (if self.playing { Ico::Pause } else { Ico::Play }, tl("Reproduzir")), (Ico::ChevR, tl("Lance seguinte (→)")), (Ico::SkipNext, tl("Fim da partida (End)"))];
-        // in a small window the buttons get narrower, to leave room for the player's name
-        let (bw, gap) = if row.width() < 420.0 { (34.0, 4.0) } else { (44.0, 8.0) };
-        let mut x = row.right() - 5.0 * bw - 4.0 * gap;
-        for (k, (icon, tip)) in icons.into_iter().enumerate() {
-            let r = Rect::from_min_size(Pos2::new(x, row.center().y - 20.0), Vec2::new(bw, 40.0));
-            x += bw + gap;
-            let resp = ui.interact(r, egui::Id::new(("nav", k)), Sense::click());
-            let p = ui.painter();
-            let r = r.scale_from_center(motion::press(ui.ctx(), &resp));
-            p.rect_filled(r, 10.0, if resp.hovered() { Color32::from_rgb(36, 36, 41) } else { ELEV });
-            p.rect_stroke(r, 10.0, Stroke::new(1.0, LINE2), egui::StrokeKind::Inside);
-            ico(p, icon, r.center(), 18.0, CREAM);
-            if resp.on_hover_text(tip).clicked() {
-                match k {
-                    0 => { self.playing = false; self.goto(0) }
-                    1 => { self.playing = false; self.goto(cur.saturating_sub(1)) }
-                    2 => { self.playing = !self.playing; self.play_t = self.time; if self.playing && cur >= self.hist.len() { self.goto(0) } }
-                    3 => { self.playing = false; self.goto(cur + 1) }
-                    _ => { self.playing = false; self.goto(usize::MAX) }
-                }
-            }
-        }
-    }
-
-    // ---------- the panel next to the board ----------
-
-    fn side_panel(&mut self, ui: &mut egui::Ui, rect: Rect) {
-        let p = ui.painter();
-        p.rect_filled(rect, 20.0, PANEL);
-        p.rect_stroke(rect, 20.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-        let inner = rect.shrink2(Vec2::new(18.0, 18.0));
-        if !matches!(self.tab, 0 | 2) {
-            // puzzles and lessons keep their own panels
-            ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
-                ui.set_clip_rect(inner.expand(2.0));
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 12, top: 0, bottom: 6 }).show(ui, |ui| {
-                        if self.tab == 3 { self.view_puzzle(ui) } else { self.view_learn(ui) }
-                    });
-                });
-            });
-            return;
-        }
-        // header
-        let head = Rect::from_min_size(inner.min, Vec2::new(inner.width(), 50.0));
-        let (title, sub) = self.game_title();
-        // long names are cut with "…" so they never run under the game counter
-        let room = head.width() - if self.game_pos().is_some() { 130.0 } else { 0.0 };
-        let one_line = |text: String, font: egui::FontId, color: Color32| {
-            let mut job = egui::text::LayoutJob::simple_singleline(text, font, color);
-            job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
-            ui.fonts_mut(|f| f.layout_job(job))
-        };
-        p.galley(head.left_top(), one_line(title, f_semi(20.0), CREAM), CREAM);
-        p.galley(head.left_top() + Vec2::new(0.0, 28.0), one_line(sub, egui::FontId::proportional(13.0), MUTED), MUTED);
-        if let Some((kind, i, n)) = self.game_pos() {
-            let r = Rect::from_min_size(Pos2::new(head.right() - 120.0, head.top()), Vec2::new(120.0, 34.0));
-            let (l, rr) = (Rect::from_min_size(r.min, Vec2::new(34.0, 34.0)), Rect::from_min_size(Pos2::new(r.right() - 34.0, r.top()), Vec2::new(34.0, 34.0)));
-            let (lr, rrr) = (ui.interact(l, egui::Id::new("gprev"), Sense::click()), ui.interact(rr, egui::Id::new("gnext"), Sense::click()));
-            ico(p, Ico::ChevL, l.center(), 18.0, if lr.hovered() { GOLD } else { CREAM });
-            ico(p, Ico::ChevR, rr.center(), 18.0, if rrr.hovered() { GOLD } else { CREAM });
-            p.text(r.center(), egui::Align2::CENTER_CENTER, format!("{} / {n}", i + 1), f_med(14.0), CREAM);
-            if lr.on_hover_text(tl("Partida anterior")).clicked() && i > 0 { self.open_game(kind, i - 1); }
-            if rrr.on_hover_text(tl("Partida seguinte")).clicked() && i + 1 < n { self.open_game(kind, i + 1); }
-        }
-        // tabs
-        let tabs = Rect::from_min_size(Pos2::new(inner.left(), head.bottom() + 6.0), Vec2::new(inner.width(), 42.0));
-        p.rect_filled(tabs, 12.0, BG);
-        p.rect_stroke(tabs, 12.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-        let names = [tl("Lances"), tl("Sugestões"), tl("Análise")];
-        let w = (tabs.width() - 8.0) / 3.0;
-        let glide = if motion::on() { motion::glide(ui.ctx(), egui::Id::new("ptab_glide"), self.panel_tab as f32, 0.18) } else { self.panel_tab as f32 };
-        p.rect_filled(Rect::from_min_size(Pos2::new(tabs.left() + 4.0 + glide * w, tabs.top() + 4.0), Vec2::new(w, tabs.height() - 8.0)), 9.0, Color32::from_rgb(35, 35, 40));
-        for (k, name) in names.iter().enumerate() {
-            let r = Rect::from_min_size(Pos2::new(tabs.left() + 4.0 + k as f32 * w, tabs.top() + 4.0), Vec2::new(w, tabs.height() - 8.0));
-            let resp = ui.interact(r, egui::Id::new(("ptab", k)), Sense::click());
-            let on = self.panel_tab == k as u8;
-            p.text(r.center(), egui::Align2::CENTER_CENTER, *name, f_med(15.0), if on { CREAM } else if resp.hovered() { TEXT2 } else { MUTED });
-            if resp.clicked() { self.panel_tab = k as u8; }
-        }
-        // content and the pinned bottom
-        let pinned_h = 110.0;
-        let body = Rect::from_min_max(Pos2::new(inner.left(), tabs.bottom() + 12.0), Pos2::new(inner.right(), inner.bottom() - pinned_h));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
-            ui.set_clip_rect(body.expand(2.0));
-            egui::ScrollArea::vertical().id_salt(("panel", self.panel_tab)).auto_shrink([false, false]).show(ui, |ui| {
-                egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 12, top: 0, bottom: 6 }).show(ui, |ui| {
-                    match self.panel_tab { 0 => self.tab_moves(ui), 1 => self.hints_block(ui), _ => self.tab_analysis(ui) }
-                });
-            });
-        });
-        let bottom = Rect::from_min_max(Pos2::new(inner.left(), inner.bottom() - pinned_h + 14.0), inner.max);
-        ui.painter().line_segment([Pos2::new(rect.left() + 1.0, bottom.top() - 8.0), Pos2::new(rect.right() - 1.0, bottom.top() - 8.0)], Stroke::new(1.0, LINE));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(bottom), |ui| self.panel_bottom(ui));
-    }
-
-    fn game_title(&self) -> (String, String) {
-        let idx = self.view.unwrap_or(self.hist.len());
-        let title = match &self.loaded {
-            Some(i) => format!("{} vs {}", i.white, i.black),
-            None if self.both => tl("Análise livre").into(),
-            None => tr!("Partida contra {}", self.engines[self.opp].name),
-        };
-        let sub = match (self.opening(idx), &self.loaded) {
-            (Some((eco, name)), _) => format!("{eco} · {name}"),
-            (None, Some(i)) => i.result.clone(),
-            _ => self.status(),
-        };
-        (title, sub)
-    }
-
-    /// Ctrl+V tip, and the two ways to change what is on the board.
-    fn panel_bottom(&mut self, ui: &mut egui::Ui) {
-        let full = ui.max_rect().width();
-        // "Dica: Ctrl V cola um print ou um PGN", centred, with the shortcut as a key cap
-        let tip = [tl("Dica:"), "Ctrl V", tl("cola um print ou um PGN")];
-        let widths: Vec<f32> = tip.iter().map(|t| ui.painter().layout_no_wrap(t.to_string(), egui::FontId::proportional(13.0), MUTED).size().x).collect();
-        let total = widths.iter().sum::<f32>() + 12.0 + 2.0 * 6.0;
-        let (row, _) = ui.allocate_exact_size(Vec2::new(full, 22.0), Sense::hover());
-        let p = ui.painter();
-        let mut x = row.left() + ((full - total) / 2.0).max(0.0);
-        p.text(Pos2::new(x, row.center().y), egui::Align2::LEFT_CENTER, tip[0], egui::FontId::proportional(13.0), GOLD);
-        x += widths[0] + 6.0;
-        let cap = Rect::from_min_size(Pos2::new(x, row.center().y - 10.0), Vec2::new(widths[1] + 12.0, 20.0));
-        p.rect_filled(cap, 6.0, Color32::from_rgb(35, 35, 40));
-        p.rect_stroke(cap, 6.0, Stroke::new(1.0, LINE2), egui::StrokeKind::Inside);
-        p.text(cap.center(), egui::Align2::CENTER_CENTER, tip[1], egui::FontId::proportional(12.0), CREAM);
-        p.text(Pos2::new(cap.right() + 6.0, row.center().y), egui::Align2::LEFT_CENTER, tip[2], egui::FontId::proportional(13.0), MUTED);
-        ui.add_space(8.0);
-        let w = (full - 12.0) / 2.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            let editing = self.import.as_ref().map_or(false, |i| i.edit);
-            if dark_btn(ui, if editing { tl("Fechar editor") } else { tl("Editor") }, Some(Ico::Pencil), Vec2::new(w, 50.0), true) {
-                if editing { self.import = None; self.brush = None; } else { self.start_edit(); self.panel_tab = 0; }
-            }
-            if gold_btn(ui, tl("Importar"), Some(Ico::Image), Vec2::new(w, 50.0)) {
-                if let Some(p) = rfd::FileDialog::new().add_filter(tl("Imagem ou PGN"), &["png", "jpg", "jpeg", "webp", "pgn", "txt"]).pick_file() {
-                    self.open_file(&p);
-                    self.panel_tab = 0;
-                }
-            }
-        });
-    }
+    // ---------- Lances ----------
 
     fn tab_moves(&mut self, ui: &mut egui::Ui) {
         let idx = self.view.unwrap_or(self.hist.len());
         if self.import.is_some() { self.import_card(ui); }
         // what the last move did
-        let (title, text) = self.hero_text(idx);
-        egui::Frame::new().fill(Color32::from_rgb(24, 24, 27)).stroke(Stroke::new(1.0, Color32::from_rgb(46, 46, 52))).corner_radius(16.0).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                // the piece that moved (the knight of the logo before the first move)
-                let pc = idx.checked_sub(1).and_then(|i| self.mvs.get(i).map(|m| shakmaty::Piece { color: self.pos_at(i).turn(), role: m.role() })).unwrap_or(shakmaty::Piece { color: Color::White, role: Role::Knight });
-                let (r, _) = ui.allocate_exact_size(Vec2::splat(42.0), Sense::hover());
-                self.piece_tile(ui.painter(), r, pc);
-                ui.vertical(|ui| {
-                    ui.add(egui::Label::new(semi(title, 18.0)).truncate());
-                    ui.add(egui::Label::new(egui::RichText::new(text).size(14.0).color(TEXT2)).wrap());
-                });
-            });
+        let (class, title, why, best) = if idx > 0 {
+            let (san, why, _) = explain(self.pos_at(idx - 1), &self.mvs[idx - 1]);
+            let q = self.quality.get(idx - 1).and_then(|x| x.as_ref());
+            (q.map(|q| q.0), q.map_or(san.clone(), |q| format!("{san}  {}", q.0.label())), why, q.and_then(|q| q.1.clone()))
+        } else if self.loaded.is_some() || self.pos.is_game_over() { (None, tl("Partida pronta.").into(), tl("Usa as setas ← → para percorrer a partida e vê a Análise.").into(), None) }
+        else { (None, tl("Joga um lance.").into(), tl("Eu digo o que ele faz e qual era o melhor.").into(), None) };
+        let face = class.map_or("m-normal", |c| match c as u8 { 0 | 1 => "m-festa", 2 => "m-feliz", 6 => "m-pensa", 7 => "m-surpresa", 8 => "m-tonto", _ => "m-normal" });
+        self.coach(ui, face, |ui| {
+            bubble_title(ui, class, &title);
+            ui.add(egui::Label::new(egui::RichText::new(why).size(14.5)).wrap());
+            if let Some(b) = best { bubble_tag(ui, &tr!("Melhor era {}.", b)); }
         });
-        ui.add_space(8.0);
-        if self.reviewing { self.review_bar(ui); }
-        if !self.msg.is_empty() { ui.add(egui::Label::new(egui::RichText::new(&self.msg).color(AMBER)).wrap()); }
-        if self.view.is_some() { ui.label(egui::RichText::new(tr!("A ver o lance {} de {}  (End = voltar ao fim)", idx, self.hist.len())).small().color(Color32::from_rgb(130, 180, 240))); }
-        ui.add_space(8.0);
-        // the moves, two per row
-        let mut jump = None;
-        let rows = self.hist.len().div_ceil(2);
-        let cw = (ui.available_width() - 36.0) / 2.0;
-        for row in 0..rows {
-            egui::Frame::new().fill(if row % 2 == 1 { ROW_ALT } else { Color32::TRANSPARENT }).corner_radius(6.0).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    ui.add_sized([32.0, 26.0], egui::Label::new(egui::RichText::new(format!("{}.", row + 1)).color(MUTED)));
-                    for k in 0..2 {
-                        let i = row * 2 + k;
-                        if i >= self.hist.len() { break; }
-                        let q = self.quality.get(i).and_then(|x| x.as_ref()).map(|x| x.0);
-                        let mut rt = egui::RichText::new(format!("{}{}", self.hist[i].1, q.map_or("", |c| c.sym()))).size(15.0);
-                        if let Some(c) = q { rt = rt.color(c.color()); }
-                        if ui.add_sized([cw, 26.0], egui::Button::new(rt).frame(false).selected(idx == i + 1)).clicked() { jump = Some(i + 1); }
-                    }
-                });
-            });
-        }
-        if self.hist.is_empty() { ui.label(egui::RichText::new(tl("Ainda sem lances.")).color(MUTED)); }
-        if let Some(j) = jump { self.playing = false; self.goto(j); }
         ui.add_space(10.0);
-        let bw = (ui.available_width() - 16.0) / 3.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if dark_btn(ui, tl("Desfazer"), None, Vec2::new(bw, 38.0), false) { self.undo(); }
-            if dark_btn(ui, tl("Copiar PGN"), None, Vec2::new(bw, 38.0), false) && !self.mvs.is_empty() {
-                ui.ctx().copy_text(self.export_pgn());
-                self.msg = tl("PGN copiado para a área de transferência.").into();
-            }
-            if dark_btn(ui, tl("Copiar FEN"), None, Vec2::new(bw, 38.0), false) {
-                ui.ctx().copy_text(fen_of(self.pos_at(idx)));
-                self.msg = tl("FEN copiado para a área de transferência.").into();
-            }
-        });
-        // giving up a game against the engine (it ends, is kept and reviewed)
-        if matches!(self.mode, Mode::Free) && !self.both && self.loaded.is_none() && !self.finished() && !self.resigned && self.hist.len() >= 2 {
+        if self.reviewing { self.review_bar(ui); ui.add_space(8.0); }
+        if !self.msg.is_empty() { ui.add(egui::Label::new(text(&self.msg, 13.5, AMBER)).wrap()); ui.add_space(6.0); }
+        // a line of one's own in a game under review: how to get back to what was played
+        if let Some(at) = self.main.as_ref().map(|m| m.0) {
+            egui::Frame::new().fill(CARD).corner_radius(5.0).inner_margin(egui::Margin { left: 12, right: 8, top: 8, bottom: 10 }).show(ui, |ui| ui.horizontal(|ui| {
+                ui.set_width(ui.available_width());
+                ui.label(med(tl("Estás a experimentar outros lances."), 13.5).color(TEXT2));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if dark_btn(ui, tl("Voltar à partida"), None, Vec2::new(124.0, 32.0), false) { self.back_to_main(at); });
+            }));
             ui.add_space(8.0);
-            if dark_btn(ui, tl("Desistir"), Some(Ico::Flag), Vec2::new(ui.available_width(), 38.0), false) { self.resign(); }
         }
+        if let Some((eco, name)) = self.opening(idx) {
+            let t = format!("{name} ({eco})");
+            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::hover());
+            ico(ui.painter(), Ico::Book, Pos2::new(r.left() + 10.0, r.center().y), 17.0, Color32::from_rgb(195, 154, 107));
+            let g = fit(ui, t, f_med(13.0), TEXT2, r.width() - 28.0);
+            ui.painter().galley(Pos2::new(r.left() + 26.0, r.center().y - g.size().y / 2.0), g, TEXT2);
+        }
+        if self.hist.is_empty() { return; }
+        ui.add_space(4.0);
+        let idx = self.view.unwrap_or(self.hist.len()); // the button above may have changed it
+        let mut jump = None;
+        let moved = ui.data_mut(|d| std::mem::replace(d.get_temp_mut_or(egui::Id::unique("moves_at"), usize::MAX), idx)) != idx;
+        let first = self.pos_at(0).fullmoves().get() as usize;
+        let black = (self.pos_at(0).turn() == Color::Black) as usize; // the game starts with a black move
+        for row in 0..(self.hist.len() + black).div_ceil(2) {
+            let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0 - ui.spacing().item_spacing.y), Sense::hover());
+            let r = r.expand2(Vec2::new(0.0, ui.spacing().item_spacing.y / 2.0));
+            let mine = row * 2..row * 2 + 2;
+            if moved && idx > 0 && mine.contains(&(idx - 1 + black)) { ui.scroll_to_rect(r, None); }
+            if !ui.is_rect_visible(r) { continue; }
+            let p = ui.painter().clone();
+            if row % 2 == 1 { p.rect_filled(r, 3.0, ROW_ALT); }
+            p.text(Pos2::new(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, format!("{}.", first + row), f_med(14.0), MUTED);
+            let cw = (r.width() - 42.0) / 2.0;
+            for (k, i) in mine.enumerate() {
+                let Some(i) = i.checked_sub(black).filter(|i| *i < self.hist.len()) else { continue };
+                let c = Rect::from_min_size(Pos2::new(r.left() + 42.0 + k as f32 * cw, r.top()), Vec2::new(cw, r.height()));
+                let resp = ui.interact(c, egui::Id::unique(("mv", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                // only what deserves a second look has a colour
+                let q = self.quality.get(i).and_then(|x| x.as_ref()).map(|x| x.0).filter(|c| matches!(*c as u8, 0 | 1 | 6..));
+                let mut x = c.left() + 8.0;
+                let g = p.layout_no_wrap(self.hist[i].1.clone(), f_semi(14.5), q.map_or(CREAM, Class::color));
+                let chip = Rect::from_min_size(Pos2::new(c.left() + 2.0, c.center().y - 13.0), Vec2::new(g.size().x + 12.0 + if q.is_some() { 22.0 } else { 0.0 }, 26.0));
+                if idx == i + 1 { p.rect_filled(chip, 5.0, LINE2); p.hline(chip.left() + 3.0..=chip.right() - 3.0, chip.bottom() - 1.0, Stroke::new(2.0, GOLD)); } else if resp.hovered() { p.rect_filled(chip, 5.0, FACE); }
+                if let Some(q) = q { draw_icon(&p, Pos2::new(x + 8.0, c.center().y), 8.0, q); x += 22.0; }
+                p.galley(Pos2::new(x, c.center().y - g.size().y / 2.0), g, CREAM);
+                if resp.clicked() { jump = Some(i + 1); }
+            }
+        }
+        if let Some(j) = jump { self.playing = false; self.goto(j); }
     }
 
     /// Board editor, or the correction of a screenshot just read.
     fn import_card(&mut self, ui: &mut egui::Ui) {
-        let mut changed = false;
-        let mut done = false;
-        let editing = self.import.as_ref().map_or(false, |i| i.edit);
+        let (mut changed, mut done) = (false, false);
+        let editing = self.import.as_ref().is_some_and(|i| i.edit);
         card(ui, |ui| {
-            ui.label(med(if editing { tl("Editor") } else { tl("Corrigir posição") }, 17.0));
+            ui.label(semi(if editing { tl("Editor") } else { tl("Corrigir posição") }, 16.0));
             if let Some(i) = &mut self.import {
                 if !i.edit { changed |= ui.checkbox(&mut i.white_top, tl("Brancas estão em cima no print")).changed(); }
                 ui.horizontal(|ui| {
@@ -655,33 +660,36 @@ impl App {
                     changed |= ui.radio_value(&mut i.white_to_move, false, tl("Pretas")).changed();
                 });
             }
-            ui.label(egui::RichText::new(tl("Escolhe uma peça (ou a borracha) e clica nas casas do tabuleiro.")).small().color(MUTED));
+            ui.add(egui::Label::new(text(tl("Escolhe uma peça (ou a borracha) e clica nas casas do tabuleiro."), 12.5, MUTED)).wrap());
             let mut brush = self.brush;
+            let s = ((ui.available_width() - 20.0) / 6.0).min(50.0);
             for color in [Color::White, Color::Black] {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 3.0;
+                    ui.spacing_mut().item_spacing.x = 4.0;
                     for role in [Role::King, Role::Queen, Role::Rook, Role::Bishop, Role::Knight, Role::Pawn] {
                         let pc = shakmaty::Piece { color, role };
-                        let (r, resp) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(Vec2::splat(s), Sense::click());
                         let on = brush == Some(Some(pc));
-                        self.piece_tile(ui.painter(), r.shrink(2.0).scale_from_center(motion::press(ui.ctx(), &resp)), pc);
-                        if on || resp.hovered() { ui.painter().rect_stroke(r.shrink(2.0), 8.0, Stroke::new(if on { 2.5 } else { 1.0 }, if on { GOLD } else { CREAM }), egui::StrokeKind::Outside); }
-                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { brush = if brush == Some(Some(pc)) { None } else { Some(Some(pc)) }; }
+                        self.piece_tile(ui.painter(), r.shrink(2.0), pc);
+                        if on || resp.hovered() { ui.painter().rect_stroke(r.shrink(2.0), 5.0, Stroke::new(if on { 2.5 } else { 1.0 }, if on { GOLD } else { CREAM }), egui::StrokeKind::Outside); }
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { brush = if on { None } else { Some(Some(pc)) }; }
                     }
                 });
             }
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(tl("Borracha")).selected(brush == Some(None))).clicked() { brush = if brush == Some(None) { None } else { Some(None) }; }
-                if ui.button(tl("Concluir")).clicked() { done = true; }
+                let on = brush == Some(None);
+                if dark_btn(ui, tl("Borracha"), None, Vec2::new(90.0, 34.0), on) { brush = if on { None } else { Some(None) }; }
+                if dark_btn(ui, tl("Concluir"), None, Vec2::new(90.0, 34.0), false) { done = true; }
                 if !editing && ui.button(tl("Aprender estas peças")).on_hover_text(tl("Guarda o aspeto das peças deste print (já corrigido) para ler melhor os próximos.")).clicked() { self.learn_import(); }
             });
             self.brush = brush;
             if editing {
                 // the FEN of the position: copy it, or type another and press Enter
-                ui.add_space(6.0);
+                ui.add_space(8.0);
                 let cur = fen_of(self.pos_at(self.view.unwrap_or(self.hist.len())));
                 if !self.fen_editing { self.fen_text = cur; }
-                let r = ui.add(egui::TextEdit::singleline(&mut self.fen_text).desired_width(f32::INFINITY).font(egui::FontId::proportional(13.0)).hint_text("FEN"));
+                let r = ui.add(egui::TextEdit::singleline(&mut self.fen_text).desired_width(f32::INFINITY).font(f_text(13.0)).hint_text("FEN"));
                 self.fen_editing = r.has_focus();
                 if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { let f = self.fen_text.clone(); self.load_fen(&f); }
             }
@@ -690,41 +698,109 @@ impl App {
         if done { self.import = None; self.brush = None; }
     }
 
-    /// "A avaliar a partida… 42%" with a bar that fills as the engine goes through the positions.
+    // ---------- Sugestões ----------
+
+    fn tab_hints(&mut self, ui: &mut egui::Ui) {
+        if !self.hints_on {
+            card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(med(tl("Mostrar as 3 melhores jogadas"), 14.5));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if toggle(ui, &mut self.hints_on) { i18n::save_setting("hints_on", serde_json::json!(self.hints_on)); self.request_hints(); });
+                });
+            });
+            return;
+        }
+        if let Some(h) = self.hints.first().cloned() {
+            egui::Frame::new().fill(HEAD).stroke(Stroke::new(1.0, GOLD_LINE)).corner_radius(10.0).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(text(tl("Melhor jogada"), 13.0, MUTED));
+                ui.horizontal(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                    self.piece_tile(ui.painter(), r, shakmaty::Piece { color: h.color, role: h.role });
+                    ui.label(semi(&h.san, 26.0));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| eval_pill(ui, &h.ev, h.white_cp >= 0, 18.0));
+                });
+            });
+        } else { card(ui, |ui| { ui.label(text(if self.waiting_hint { tl("A analisar…") } else { tl("Sem sugestões para esta posição.") }, 14.0, MUTED)); }); }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(med(tl("Elo das sugestões"), 14.5));
+            let depth = match (self.hint_depth(), self.hint_at) { (0, 0) => tl("profundidade máxima").to_string(), (0, at) => tr!("profundidade {}", at), (d, _) => tr!("profundidade {}", d) };
+            ui.label(text(depth, 12.5, MUTED));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(med(self.hint_elo.to_string(), 14.5).color(GOLD)));
+        });
+        let w = ui.available_width() - 4.0;
+        if gold_slider(ui, &mut self.hint_elo, 1000..=2600, 50.0, w).changed() { i18n::save_setting("hint_elo", serde_json::json!(self.hint_elo)); self.request_hints(); }
+        ui.add_space(8.0);
+        let mut toggled = None;
+        for (i, h) in self.hints.iter().enumerate() {
+            egui::Frame::new().fill(CARD).corner_radius(5.0).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::click());
+                let p = ui.painter().clone();
+                p.circle_filled(Pos2::new(r.left() + 10.0, r.center().y), 10.0, Color32::from_rgb(27, 111, 209));
+                p.text(Pos2::new(r.left() + 10.0, r.center().y), egui::Align2::CENTER_CENTER, (i + 1).to_string(), f_semi(11.5), CREAM);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(Rect::from_min_max(r.min + Vec2::new(28.0, 1.0), r.max - Vec2::new(26.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+                    eval_pill(ui, &h.ev, h.white_cp >= 0, 13.0);
+                    ui.add(egui::Label::new(text(&h.line, 14.0, TEXT2)).truncate().selectable(false));
+                });
+                ico(&p, if self.expanded[i] { Ico::ChevD } else { Ico::ChevR }, Pos2::new(r.right() - 8.0, r.center().y), 16.0, if resp.hovered() { CREAM } else { MUTED });
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { toggled = Some(i); }
+                if self.expanded[i] {
+                    ui.add_space(4.0);
+                    egui::Frame::new().fill(Color32::from_rgba_unmultiplied(129, 182, 76, 26)).corner_radius(5.0).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(egui::Label::new(text(&h.text, 13.5, Color32::from_rgb(217, 230, 214))).wrap());
+                    });
+                }
+            });
+            ui.add_space(6.0);
+        }
+        if let Some(i) = toggled { self.expanded[i] = !self.expanded[i]; }
+    }
+
+    // ---------- Análise ----------
+
+    /// How far the review is.
     fn review_bar(&self, ui: &mut egui::Ui) {
         let (done, total) = self.review_prog;
         let f = if total == 0 { 0.0 } else { done as f32 / total as f32 };
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(tl("A avaliar a partida…")).size(14.0).color(TEXT2));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(egui::RichText::new(format!("{:.0}%", f * 100.0)).font(f_med(14.0)).color(GOLD));
-            });
+            let t = if self.review.is_some() { tr!("A afinar: posição {} de {}", done, total) } else { tr!("Posição {} de {}", done.min(total), total) };
+            ui.label(text(t, 13.0, MUTED));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(med(format!("{:.0}%", f * 100.0), 13.5).color(GOLD)));
         });
-        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
-        let shown = if motion::on() { ui.ctx().animate_value_with_time(egui::Id::new("review_fill"), f, 0.2) } else { f };
-        ui.painter().rect_filled(r, 4.0, Color32::from_rgb(38, 38, 43));
-        if shown > 0.0 { ui.painter().rect_filled(Rect::from_min_size(r.min, Vec2::new(r.width() * shown, 8.0)), 4.0, GOLD); }
-        ui.label(egui::RichText::new(tr!("Posição {} de {}", done.min(total), total)).size(12.5).color(MUTED));
+        bar(ui, f);
+    }
+
+    /// Who reviews the games, and how deep: each click is kept for the next games.
+    pub(crate) fn review_options(&mut self, ui: &mut egui::Ui) {
+        let (mut e, mut l) = self.rev;
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 8.0) / 2.0;
+            egui::ComboBox::from_id_salt("rev_engine").width(w - 8.0).selected_text(self.engines[e].name.as_str()).show_ui(ui, |ui| for (i, n) in self.engines.iter().enumerate() { ui.selectable_value(&mut e, i, n.name.as_str()); });
+            let name = |k: usize| tr!("{} ({})", tl(engine::LEVELS[k].0), engine::LEVELS[k].1);
+            egui::ComboBox::from_id_salt("rev_level").width(w - 8.0).selected_text(name(l)).show_ui(ui, |ui| for k in 0..engine::LEVELS.len() { ui.selectable_value(&mut l, k, name(k)); });
+        });
+        if (e, l) != self.rev { self.save_reviewer(e, l); }
     }
 
     fn tab_analysis(&mut self, ui: &mut egui::Ui) {
-        if self.review.is_none() {
-            card(ui, |ui| {
-                if self.reviewing {
-                    self.review_bar(ui);
-                } else if self.mvs.is_empty() {
-                    ui.add(egui::Label::new(egui::RichText::new(tl("A análise aparece aqui no fim da partida, com a precisão e os lances a rever.")).color(MUTED)).wrap());
-                } else {
-                    ui.add(egui::Label::new(egui::RichText::new(tl("A análise aparece no fim da partida. Também a podes pedir já.")).color(MUTED)).wrap());
-                    ui.add_space(6.0);
-                    if gold_btn(ui, tl("Avaliar partida"), Some(Ico::Bars), Vec2::new(ui.available_width(), 46.0)) { self.start_review(); }
-                }
-            });
-            return;
-        }
         let idx = self.view.unwrap_or(self.hist.len());
-        let cc_acc = self.loaded.as_ref().and_then(|i| i.cc_acc);
-        let Some(r) = self.review.as_ref() else { return };
+        let Some(r) = self.review.as_ref() else {
+            let (face, title, line) = if self.reviewing { ("m-computador", tl("A avaliar a partida…"), tl("Vejo cada lance com a engine que escolheste.")) }
+                else if self.main.is_some() { ("m-pensa", tl("Estás a experimentar outros lances."), tl("Volta à partida para veres a análise dela.")) }
+                else if self.mvs.is_empty() { ("m-normal", tl("Ainda não há partida."), tl("A análise aparece aqui no fim, com a precisão e os lances a rever.")) }
+                else { ("m-normal", tl("Queres ver a análise?"), tl("Ela aparece no fim da partida, mas também a podes pedir já.")) };
+            self.coach(ui, face, |ui| { bubble_title(ui, None, title); ui.add(egui::Label::new(egui::RichText::new(line).size(14.5)).wrap()); });
+            ui.add_space(14.0);
+            if self.reviewing { self.review_bar(ui); ui.add_space(12.0); }
+            else if let Some(at) = self.main.as_ref().map(|m| m.0) { if gold_btn(ui, tl("Voltar à partida"), None, Vec2::new(ui.available_width(), 46.0)) { self.back_to_main(at); } return; }
+            else if !self.mvs.is_empty() { if gold_btn(ui, tl("Avaliar partida"), None, Vec2::new(ui.available_width(), 46.0)) { self.start_review(); } ui.add_space(12.0); }
+            ui.label(med(tl("Engine e profundidade"), 13.5).color(TEXT2));
+            self.review_options(ui);
+            return;
+        };
         let (acc, series, counts, phase) = (r.acc, r.series.clone(), r.counts, r.phase);
         let marks: Vec<(usize, Class)> = r.rows.iter().enumerate().filter(|(_, w)| matches!(w.class, Class::Brilliant | Class::Great | Class::Mistake | Class::Blunder)).map(|(i, w)| (i + 1, w.class)).collect();
         // where the game turned: the biggest drop of the mover's winning chances
@@ -733,757 +809,410 @@ impl App {
             let lost = if r.rows[i].color == Color::White { a - b } else { b - a };
             (lost > 20.0 && r.rows[i].class >= Class::Mistake).then_some((i, lost))
         }).max_by(|x, y| x.1.total_cmp(&y.1)).map(|(i, _)| (i, r.rows[i].san.clone(), r.rows[i].best_san.clone(), r.rows[i].color));
-        let shown_row = idx.checked_sub(1).and_then(|k| r.rows.get(k)).map(|w| (w.class, w.san.clone(), w.best_san.clone(), w.color));
-        let rows: Vec<(usize, Color, String, Option<String>, Class)> = r.rows.iter().enumerate().filter(|(_, w)| w.class >= Class::Inaccuracy)
-            .map(|(i, w)| (i, w.color, w.san.clone(), w.best_san.clone(), w.class)).collect();
-
-        // result, accuracy
-        if let Some(i) = &self.loaded { if !i.result.is_empty() { ui.label(med(&i.result, 15.0).color(POS)); ui.add_space(4.0); } }
-        ui.columns(2, |c| {
-            egui::Frame::new().fill(Color32::from_rgb(244, 235, 212)).corner_radius(14.0).inner_margin(egui::Margin::symmetric(14, 10)).show(&mut c[0], |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(semi(format!("{:.1}%", acc[0]), 30.0).color(Color32::from_rgb(20, 17, 10)));
-                ui.label(med(tl("Brancas · precisão"), 13.0).color(Color32::from_rgb(58, 49, 32)));
-            });
-            egui::Frame::new().fill(ROW_ALT).stroke(Stroke::new(1.5, Color32::from_rgb(107, 83, 23))).corner_radius(14.0).inner_margin(egui::Margin::symmetric(14, 10)).show(&mut c[1], |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(semi(format!("{:.1}%", acc[1]), 30.0).color(GOLD));
-                ui.label(med(tl("Pretas · precisão"), 13.0).color(TEXT2));
-            });
-        });
-        if let Some((w, b)) = cc_acc { ui.label(egui::RichText::new(tr!("Precisão no site: brancas {}% · pretas {}%", format!("{w:.1}"), format!("{b:.1}"))).small().color(MUTED)); }
-        ui.add_space(8.0);
+        let no = |i: usize, c: Color| format!("{}{}", i / 2 + 1, if c == Color::White { "." } else { "..." });
+        let shown = idx.checked_sub(1).and_then(|k| r.rows.get(k)).map(|w| (w.class, format!("{} {}", no(idx - 1, w.color), w.san), w.best_san.clone().filter(|_| w.class >= Class::Inaccuracy)));
+        let rows: Vec<(usize, String, Option<String>, Class)> = r.rows.iter().enumerate().filter(|(_, w)| w.class >= Class::Inaccuracy).map(|(i, w)| (i, format!("{} {}", no(i, w.color), w.san), w.best_san.clone(), w.class)).collect();
+        let kinds: Vec<(Class, Color)> = r.rows.iter().map(|w| (w.class, w.color)).collect();
         // a short word from the coach: who played better and where the game turned
-        let mut coach = if (acc[0] - acc[1]).abs() < 3.0 { tl("Partida equilibrada: as duas cores jogaram com precisão parecida.").to_string() }
+        let mut said = if (acc[0] - acc[1]).abs() < 3.0 { tl("Partida equilibrada: as duas cores jogaram com precisão parecida.").to_string() }
             else { tr!("{} jogaram com mais precisão ({}% contra {}%).", if acc[0] > acc[1] { tl("As brancas") } else { tl("As pretas") }, format!("{:.0}", acc[0].max(acc[1])), format!("{:.0}", acc[0].min(acc[1]))) };
-        if let Some((i, san, best, color)) = &turn {
-            coach += " ";
-            coach += &tr!("A partida virou no lance {}: {}{}.", i / 2 + 1, if *color == Color::White { "" } else { "..." }, san);
-            if let Some(b) = best { coach += " "; coach += &tr!("Melhor era {}.", b); }
-        }
-        egui::Frame::new().fill(GOLD_CARD).stroke(Stroke::new(1.0, Color32::from_rgb(90, 70, 24))).corner_radius(14.0).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_top(|ui| {
-                let (rc, _) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
-                ico(ui.painter(), Ico::Knight, rc.center(), 24.0, GOLD);
-                ui.add(egui::Label::new(egui::RichText::new(coach).size(14.0).color(TEXT2)).wrap());
-            });
+        if let Some((i, san, _, c)) = &turn { said += " "; said += &tr!("A partida virou no lance {}.", format!("{} {san}", no(*i, *c))); }
+        let result = self.loaded.as_ref().map(|i| i.result.clone()).unwrap_or_else(|| self.status());
+        let best = turn.and_then(|t| t.2);
+        self.coach(ui, "m-feliz", |ui| {
+            bubble_title(ui, None, &result);
+            ui.add(egui::Label::new(egui::RichText::new(said).size(14.5)).wrap());
+            if let Some(b) = best { bubble_tag(ui, &tr!("Melhor era {}.", b)); }
         });
-        ui.add_space(10.0);
-        ui.label(med(tl("Avaliação ao longo da partida"), 15.0));
-        ui.add_space(4.0);
-        let chart_jump = win_chart(ui, &series, Vec2::new(ui.available_width(), 96.0), Some(idx), false, &marks);
-        ui.add_space(10.0);
-        // estimated strength and each phase of the game
-        let grid = |ui: &mut egui::Ui, label: &str, w: String, b: String| {
-            let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
-            let p = ui.painter();
-            p.text(Pos2::new(row.left(), row.center().y), egui::Align2::LEFT_CENTER, label, f_med(14.0), TEXT2);
-            p.text(Pos2::new(row.right() - 64.0, row.center().y), egui::Align2::RIGHT_CENTER, w, f_semi(14.0), CREAM);
-            p.text(Pos2::new(row.right() - 6.0, row.center().y), egui::Align2::RIGHT_CENTER, b, f_semi(14.0), GOLD);
+        ui.add_space(12.0);
+        let chart_jump = win_chart(ui, &series, 84.0, Some(idx), &marks);
+        // while the numbers get more exact: a thin bar in the gap under the chart, so nothing moves when it goes
+        let (gap, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 12.0), Sense::hover());
+        if self.reviewing {
+            let (done, total) = self.review_prog;
+            let t = Rect::from_min_size(gap.min + Vec2::new(0.0, 4.0), Vec2::new(gap.width(), 3.0));
+            ui.painter().rect_filled(t, 1.5, FACE);
+            ui.painter().rect_filled(Rect::from_min_size(t.min, Vec2::new(t.width() * done as f32 / total.max(1) as f32, 3.0)), 1.5, GOLD);
+            resp.on_hover_text(tr!("A afinar: posição {} de {}", done, total));
+        }
+
+        // the report: white on the left, black on the right
+        let w = ui.available_width();
+        let (lx, rx) = (w * 0.155, w * 0.845);
+        let line = |ui: &mut egui::Ui, h: f32| { let (r, _) = ui.allocate_exact_size(Vec2::new(w, h), Sense::hover()); (r, ui.painter().clone()) };
+        let (r, p) = line(ui, 70.0);
+        for (c, x) in [(Color::White, lx), (Color::Black, rx)] {
+            let t = Rect::from_center_size(Pos2::new(r.left() + x, r.top() + 23.0), Vec2::splat(46.0));
+            p.rect_filled(t, 5.0, FACE);
+            p.image(self.piece(shakmaty::Piece { color: c, role: Role::King }), t.shrink(3.0), UV, CREAM);
+            let name = self.player_name(c);
+            let g = fit(ui, name.rsplit_once(" (").map_or(name.clone(), |n| n.0.into()), f_semi(13.5), CREAM, w * 0.31);
+            p.galley(Pos2::new((r.left() + x - g.size().x / 2.0).clamp(r.left(), r.right() - g.size().x), r.top() + 51.0), g, CREAM);
+        }
+        let pill = |p: &egui::Painter, c: Pos2, white: bool, t: String, big: bool| {
+            let q = Rect::from_center_size(c, if big { Vec2::new(76.0, 38.0) } else { Vec2::new(58.0, 26.0) });
+            p.rect_filled(q, 5.0, if white { CREAM } else { FACE });
+            p.text(q.center(), egui::Align2::CENTER_CENTER, t, f_semi(if big { 18.0 } else { 14.0 }), if white { Color32::from_rgb(38, 36, 33) } else { CREAM });
         };
-        grid(ui, tl("Elo estimado nesta partida"), est_elo(acc[0]).to_string(), est_elo(acc[1]).to_string());
+        let (r, p) = line(ui, 46.0);
+        pill(&p, Pos2::new(r.left() + lx, r.center().y), true, format!("{:.1}", acc[0]), true);
+        pill(&p, Pos2::new(r.left() + rx, r.center().y), false, format!("{:.1}", acc[1]), true);
+        p.text(r.center(), egui::Align2::CENTER_CENTER, tl("Precisão"), f_med(13.5), MUTED);
+        if let Some((a, b)) = self.loaded.as_ref().and_then(|i| i.cc_acc) {
+            let (r, p) = line(ui, 22.0);
+            p.text(Pos2::new(r.left() + lx, r.center().y), egui::Align2::CENTER_CENTER, format!("{a:.1}"), f_med(13.5), MUTED);
+            p.text(Pos2::new(r.left() + rx, r.center().y), egui::Align2::CENTER_CENTER, format!("{b:.1}"), f_med(13.5), MUTED);
+            p.text(r.center(), egui::Align2::CENTER_CENTER, tl("Precisão no site"), f_text(13.0), MUTED);
+        }
+        ui.separator();
+        // a click on a number shows that side's next move of the kind, on the name the next one of either side; after the last, the first
+        let mut jump = None;
+        for c in CLASSES {
+            let (r, p) = line(ui, 22.0);
+            let n = [counts[0][c as usize], counts[1][c as usize]];
+            for (k, side, from, to) in [(0, Some(Color::White), 0.0, 0.31), (1, None, 0.31, 0.69), (2, Some(Color::Black), 0.69, 1.0)] {
+                let list = || kinds.iter().enumerate().filter(move |(_, x)| x.0 == c && side.is_none_or(|s| s == x.1));
+                if list().next().is_none() { continue; }
+                let q = Rect::from_min_max(Pos2::new(r.left() + w * from, r.top()), Pos2::new(r.left() + w * to, r.bottom()));
+                let resp = named(ui.interact(q, egui::Id::unique(("kind", c as usize, k)), Sense::click()), c.label());
+                let here = side.is_some() && list().any(|(i, _)| i + 1 == idx);
+                if here || resp.hovered() || resp.has_focus() { p.rect_filled(q, 5.0, if here { FACE } else { CARD }); }
+                if resp.clicked() { jump = list().find(|(i, _)| i + 1 > idx).or(list().next()).map(|(i, _)| i + 1); }
+                resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+            }
+            for (n, x) in n.into_iter().zip([lx, rx]) { p.text(Pos2::new(r.left() + x, r.center().y), egui::Align2::CENTER_CENTER, n.to_string(), f_semi(15.0), if n == 0 { Color32::from_rgb(98, 95, 90) } else { c.color() }); }
+            draw_icon(&p, Pos2::new(r.left() + w * 0.355, r.center().y), 9.5, c);
+            p.text(Pos2::new(r.left() + w * 0.355 + 19.0, r.center().y), egui::Align2::LEFT_CENTER, c.label(), f_med(14.0), CREAM);
+        }
+        ui.separator();
+        let mut pair = |name: &str, a: String, b: String| {
+            let (r, p) = line(ui, 30.0);
+            if a != "-" { pill(&p, Pos2::new(r.left() + lx, r.center().y), true, a, false); }
+            if b != "-" { pill(&p, Pos2::new(r.left() + rx, r.center().y), false, b, false); }
+            p.text(r.center(), egui::Align2::CENTER_CENTER, name, f_med(13.5), MUTED);
+        };
+        pair(tl("Elo estimado"), est_elo(acc[0]).to_string(), est_elo(acc[1]).to_string());
         for (k, name) in [tl("Abertura"), tl("Meio-jogo"), tl("Final")].into_iter().enumerate() {
             let f = |v: Option<f64>| v.map_or("-".to_string(), |v| format!("{v:.0}%"));
-            if phase[0][k].is_some() || phase[1][k].is_some() { grid(ui, name, f(phase[0][k]), f(phase[1][k])); }
+            if phase[0][k].is_some() || phase[1][k].is_some() { pair(name, f(phase[0][k]), f(phase[1][k])); }
         }
-        ui.add_space(8.0);
+        ui.add_space(12.0);
 
-        // the move shown
-        if let Some((class, san, best, color)) = shown_row {
-            let bad = class >= Class::Inaccuracy;
-            egui::Frame::new().fill(if bad { Color32::from_rgb(28, 20, 18) } else { ROW_ALT }).stroke(Stroke::new(1.0, if bad { Color32::from_rgb(90, 45, 39) } else { LINE })).corner_radius(14.0).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
+        if let Some((class, san, best)) = shown {
+            card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (rc, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                    draw_icon(ui.painter(), rc.center(), 12.0, class);
-                    ui.label(semi(format!("{}{} {} · {}", (idx - 1) / 2 + 1, if color == Color::White { "." } else { "..." }, san, class.label()), 17.0));
+                    let (rc, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+                    draw_icon(ui.painter(), rc.center(), 11.0, class);
+                    ui.label(semi(format!("{san}  {}", class.label()), 15.5));
                 });
                 let (_, why, _) = explain(self.pos_at(idx - 1), &self.mvs[idx - 1]);
-                let text = match best { Some(b) if bad => format!("{why} {}", tr!("Melhor era {}.", b)), _ => why };
-                ui.add(egui::Label::new(egui::RichText::new(text).size(14.0).color(TEXT2)).wrap());
+                ui.add(egui::Label::new(text(match best { Some(b) => format!("{why} {}", tr!("Melhor era {}.", b)), _ => why }, 14.0, TEXT2)).wrap());
             });
-            ui.add_space(10.0);
         }
-
-        // how many of each kind
-        for c in CLASSES.into_iter().filter(|c| counts[0][*c as usize] + counts[1][*c as usize] > 0) {
-            let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
+        ui.label(semi(tl("Lances a rever"), 16.0));
+        ui.add_space(2.0);
+        for (i, san, best, class) in &rows {
+            let (r, resp) = list_row(ui, 36.0);
             let p = ui.painter();
-            draw_icon(p, Pos2::new(row.left() + 11.0, row.center().y), 9.5, c);
-            p.text(Pos2::new(row.left() + 30.0, row.center().y), egui::Align2::LEFT_CENTER, c.label(), f_med(14.5), c.color());
-            p.text(Pos2::new(row.right() - 52.0, row.center().y), egui::Align2::RIGHT_CENTER, counts[0][c as usize].to_string(), f_med(14.5), CREAM);
-            p.text(Pos2::new(row.right() - 6.0, row.center().y), egui::Align2::RIGHT_CENTER, counts[1][c as usize].to_string(), f_med(14.5), GOLD);
+            if idx == i + 1 { p.rect_filled(r, 5.0, FACE); }
+            draw_icon(p, Pos2::new(r.left() + 16.0, r.center().y), 9.5, *class);
+            p.text(Pos2::new(r.left() + 34.0, r.center().y), egui::Align2::LEFT_CENTER, san, f_semi(14.5), class.color());
+            if let Some(b) = best { p.text(Pos2::new(r.right() - 10.0, r.center().y), egui::Align2::RIGHT_CENTER, tr!("melhor: {}", b), f_text(13.5), MUTED); }
+            if resp.clicked() { jump = Some(i + 1); }
         }
-        ui.label(egui::RichText::new(tl("coluna 1: brancas · coluna 2: pretas")).small().color(MUTED));
-        ui.add_space(10.0);
-
-        ui.label(med(tl("Lances a rever"), 15.0));
+        if rows.is_empty() { ui.label(text(tl("Sem imprecisões nem erros. Boa partida!"), 14.0, MUTED)); }
+        ui.add_space(12.0);
+        ui.separator();
         ui.add_space(4.0);
-        let mut jump = None;
-        for (i, color, san, best, class) in &rows {
-            let mut t = format!("{}{} {}{}", i / 2 + 1, if *color == Color::White { "." } else { "..." }, san, class.sym());
-            if let Some(b) = best { t += &format!("     {}", tr!("melhor: {}", b)); }
-            let btn = egui::Button::new(egui::RichText::new(t).size(15.0).color(class.color())).fill(ROW_ALT).stroke(Stroke::new(if idx == i + 1 { 1.5 } else { 1.0 }, if idx == i + 1 { class.color() } else { LINE })).corner_radius(12.0).min_size(Vec2::new(ui.available_width(), 40.0));
-            if ui.add(btn).clicked() { jump = Some(i + 1); }
-        }
-        if rows.is_empty() { ui.label(egui::RichText::new(tl("Sem imprecisões nem erros. Boa partida!")).color(MUTED)); }
+        ui.label(text(if self.reviewing { tr!("A afinar: posição {} de {}", self.review_prog.0, self.review_prog.1) } else { tr!("Analisada com {}.", self.review_by) }, 13.0, MUTED));
+        self.review_options(ui);
+        ui.add_space(6.0);
+        if self.review_by != self.reviewer_name() && dark_btn(ui, tl("Analisar outra vez"), Some(Ico::Restart), Vec2::new(ui.available_width(), 40.0), false) { self.review_again(); }
         if let Some(j) = jump.or(chart_jump) { self.goto(j); }
     }
 
     // ---------- Início ----------
 
-    fn home_page(&mut self, ui: &mut egui::Ui) {
-        let w = ui.available_width();
-        let gap = 20.0;
-        let day = today();
-        let daily = daily(&self.puzzles, day);
-        let daily_done = self.progress.daily.filter(|d| d.0 == day).map(|d| d.1);
-        let mut action = None;
-
-        // hero: the puzzle of the day on the banner
-        let (hero, _) = ui.allocate_exact_size(Vec2::new(w, 270.0), Sense::hover());
-        ui.painter().rect_filled(hero, 24.0, BG);
-        self.art_cover(ui, "home_banner", hero, 24, 1.0);
-        ui.painter().rect_stroke(hero, 24.0, Stroke::new(1.0, Color32::from_rgb(42, 36, 25)), egui::StrokeKind::Inside);
-        let tag = match (daily, daily_done) {
-            (Some(i), Some(true)) => tr!("PUZZLE DO DIA · RATING {} · RESOLVIDO", self.puzzles[i].rating),
-            (Some(i), _) => tr!("PUZZLE DO DIA · RATING {}", self.puzzles[i].rating),
-            (None, _) => tl("PUZZLE DO DIA").to_string(),
-        };
-        ui.scope_builder(egui::UiBuilder::new().max_rect(Rect::from_min_size(hero.min + Vec2::new(44.0, 52.0), Vec2::new((w * 0.5).min(560.0), 200.0))), |ui| {
-            ui.label(egui::RichText::new(tag).font(f_med(13.0)).color(GOLD));
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new(tl("Encontra o lance que ganha.")).font(egui::FontId::new(40.0, egui::FontFamily::Name("Outfit-SemiBold".into()))).color(CREAM));
-            ui.label(egui::RichText::new(tl("Um puzzle novo por dia, escolhido para o teu nível.")).size(16.0).color(TEXT2));
-            ui.add_space(14.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                if gold_btn(ui, if daily_done.is_some() { tl("Ver outra vez") } else { tl("Resolver agora") }, None, Vec2::new(170.0, 48.0)) { action = Some(1); }
-                if dark_btn(ui, tl("Mais puzzles"), None, Vec2::new(150.0, 48.0), false) { action = Some(6); }
-            });
-        });
-        ui.add_space((hero.bottom() + 24.0 - ui.cursor().top()).max(0.0));
-
-        // three ways in
-        let cards: [(&'static str, &str, String, u8); 4] = [
-            ("card_play", tl("Jogar"), tl("Contra a engine, ao Elo que quiseres, com as melhores jogadas explicadas.").into(), 0),
-            ("card_learn", tl("Aprender"), tr!("{} lições curtas de táticas, mates, finais e aberturas.", LESSONS.len()), 2),
-            ("game_pairs", tl("Jogos"), tr!("{} jogos curtos de visão, memória e cálculo.", crate::games::GAMES.len()), 7),
-            ("card_analyse", tl("Analisar"), tl("Revê as tuas partidas do chess.com, do Lichess ou de um PGN, lance a lance.").into(), 3),
-        ];
-        let cols = if w > 1040.0 { 4 } else if w > 560.0 { 2 } else { 1 };
-        let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-        for (ci, chunk) in cards.chunks(cols).enumerate() {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for (n, (img, title, text, act)) in chunk.iter().enumerate() {
-                  ui.scope(|ui| {
-                    let (slot, resp) = ui.allocate_exact_size(Vec2::new(cw, 250.0), Sense::click());
-                    let hov = motion::hover(ui.ctx(), resp.id, resp.hovered());
-                    let (rect, alpha) = motion::card(slot, self.page_age(), ci * cols + n, hov);
-                    if alpha < 1.0 || hov > 0.0 && hov < 1.0 { ui.ctx().request_repaint(); }
-                    ui.multiply_opacity(alpha);
-                    let hot = resp.hovered();
-                    ui.painter().rect_filled(rect, 20.0, PANEL);
-                    let top = Rect::from_min_size(rect.min, Vec2::new(cw, 150.0));
-                    self.art_cover(ui, img, top, 20, 1.0);
-                    let p = ui.painter();
-                    p.rect_stroke(rect, 20.0, Stroke::new(if hot { 1.5 } else { 1.0 }, if hot { GOLD_LINE } else { LINE }), egui::StrokeKind::Inside);
-                    p.text(Pos2::new(rect.left() + 20.0, top.bottom() - 2.0), egui::Align2::LEFT_TOP, *title, f_semi(20.0), CREAM);
-                    ico(p, Ico::ArrowR, Pos2::new(rect.right() - 28.0, top.bottom() + 11.0), 20.0, GOLD);
-                    let g = p.layout(text.clone(), egui::FontId::proportional(14.0), Color32::from_rgb(184, 178, 161), cw - 40.0);
-                    p.galley(Pos2::new(rect.left() + 20.0, top.bottom() + 30.0), g, MUTED);
-                    if resp.clicked() { action = Some(*act); }
-                  });
-                }
-            });
-            ui.add_space(gap);
-        }
-
-        // progress, and the game kept on the board
-        let kept = self.kept_game();
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            let pw = if kept.is_some() && w > 760.0 { (w - gap) * 0.6 } else { w };
-            egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(20.0).inner_margin(egui::Margin::symmetric(24, 20)).show(ui, |ui| ui.vertical(|ui| {
-                ui.set_width(pw - 50.0);
-                ui.label(semi(tl("O teu progresso"), 18.0));
-                ui.add_space(10.0);
-                let pr = &self.progress;
-                let age = self.page_age();
-                if motion::on() && age < 0.8 { ui.ctx().request_repaint(); }
-                let stats = [(format!("{:.0}", motion::count(age, 0.1, pr.rating as f32)), tl("rating de puzzles"), true), (format!("{:.0}", motion::count(age, 0.15, pr.solved as f32)), tl("puzzles resolvidos"), false), (format!("{:.0}", motion::count(age, 0.2, pr.best_streak as f32)), tl("melhor série"), false), (format!("{}/{}", motion::count(age, 0.25, self.lessons_done() as f32).round(), LESSONS.len()), tl("lições"), false)];
-                ui.columns(4, |c| {
-                    for (k, (v, l, gold)) in stats.iter().enumerate() {
-                        c[k].label(semi(v, 28.0).color(if *gold { GOLD } else { CREAM }));
-                        c[k].label(egui::RichText::new(*l).size(13.0).color(MUTED));
-                    }
-                });
-                ui.add_space(10.0);
-                let f = self.lessons_done() as f32 / LESSONS.len() as f32;
-                let (bar, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
-                ui.painter().rect_filled(bar, 3.0, Color32::from_rgb(38, 38, 43));
-                let fill = f * motion::enter(self.page_age(), 0.2, 0.5);
-                if fill < f { ui.ctx().request_repaint(); }
-                if f > 0.0 { ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * fill, 6.0)), 3.0, GOLD); }
-                ui.add_space(6.0);
-                let next = (0..LESSONS.len()).find(|&l| !self.lesson_status(l).1);
-                let line = match next {
-                    Some(l) => tr!("{} de {} lições concluídas · próxima: {}", self.lessons_done(), LESSONS.len(), tl(LESSONS[l].title)),
-                    None => tl("Todas as lições concluídas").to_string(),
-                };
-                ui.label(egui::RichText::new(line).size(13.0).color(MUTED));
-            }));
-            if let Some((pos, _, flipped, title, sub)) = &kept {
-                egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(20.0).inner_margin(egui::Margin::symmetric(24, 20)).show(ui, |ui| ui.vertical(|ui| {
-                    ui.set_width((w - pw - gap - 50.0).max(260.0));
-                    ui.label(semi(tl("Continua de onde paraste"), 18.0));
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        let (b, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
-                        let p = ui.painter_at(b);
-                        let s = 9.0;
-                        self.draw_board(&p, b);
-                        for i in 0..64u32 {
-                            let sq = Square::new(i);
-                            let (f, rk) = (u32::from(sq.file()), u32::from(sq.rank()));
-                            let (c, r) = if *flipped { (7 - f, rk) } else { (f, 7 - rk) };
-                            let cell = Rect::from_min_size(b.min + Vec2::new(c as f32 * s, r as f32 * s), Vec2::splat(s));
-                            if let Some(pc) = pos.board().piece_at(sq) { p.image(self.tex[&(pc.color, pc.role)].id(), cell, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE); }
-                        }
-                        ui.vertical(|ui| {
-                            ui.set_width((ui.available_width() - 110.0).max(80.0));
-                            ui.add(egui::Label::new(med(title.as_str(), 15.5)).wrap());
-                            ui.label(egui::RichText::new(sub.as_str()).size(13.0).color(MUTED));
-                        });
-                        if dark_btn(ui, tl("Continuar"), None, Vec2::new(104.0, 42.0), false) { action = Some(0); }
-                    });
-                }));
-            }
-        });
-        match action {
-            Some(0) => { self.back_to_game(); self.tab = 0; }
-            Some(1) => if let Some(i) = daily { self.start_puzzle(i, None, true); self.tab = 3; },
-            Some(2) => { self.lesson = None; self.tab = 4; }
-            Some(3) => self.tab = 1,
-            Some(7) => self.tab = 6,
-            Some(6) => { self.tab = 3; if !matches!(&self.mode, Mode::Puzzle(r) if r.lesson.is_none()) { self.next_puzzle(None); } }
-            _ => {}
-        }
+    /// A big row with an icon, a title and a line of text. `tag` is a gold note on the right.
+    fn entry(&mut self, ui: &mut egui::Ui, h: f32, icon: &str, title: &str, sub: &str, tag: &str) -> bool {
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::click());
+        let big = h > 62.0;
+        let p = ui.painter().clone();
+        let r = if big {
+            p.rect_filled(rect.translate(Vec2::new(0.0, 2.0)), 5.0, Color32::from_black_alpha(70));
+            p.rect_filled(rect, 5.0, if resp.hovered() { CARD } else { PANEL });
+            rect
+        } else { raised(ui, &resp, rect, false, 5.0) };
+        let s = if big { 52.0 } else { 34.0 };
+        self.icon(&p, icon, Rect::from_center_size(Pos2::new(r.left() + 10.0 + s / 2.0, r.center().y), Vec2::splat(s)), &resp);
+        let x = r.left() + s + 24.0;
+        ico(&p, Ico::ChevR, Pos2::new(r.right() - 22.0, r.center().y), 16.0, MUTED);
+        let tw = if tag.is_empty() { 0.0 } else { p.text(Pos2::new(r.right() - 52.0, r.center().y), egui::Align2::RIGHT_CENTER, tag, f_semi(13.0), GOLD).width() + 20.0 };
+        let dy = if big { 11.0 } else { 10.0 };
+        p.text(Pos2::new(x, r.center().y - dy), egui::Align2::LEFT_CENTER, title, f_semi(if big { 17.0 } else { 15.0 }), CREAM);
+        let g = fit(ui, sub.to_string(), f_text(13.5), MUTED, r.right() - 40.0 - tw - x);
+        p.galley(Pos2::new(x, r.center().y + dy - g.size().y / 2.0), g, MUTED);
+        named(resp, title).clicked()
     }
 
-    // ---------- Aprender ----------
-
-    fn lessons_page(&mut self, ui: &mut egui::Ui) {
+    fn home_page(&mut self, ui: &mut egui::Ui) {
         let w = ui.available_width();
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(semi(tl("Aprender"), 32.0));
-                ui.label(egui::RichText::new(tl("Lê a ideia, vê o exemplo no tabuleiro e pratica com puzzles ou contra a engine.")).size(15.0).color(Color32::from_rgb(184, 178, 161)));
+        let two = w > 860.0;
+        let rw = (w * 0.35).clamp(320.0, 380.0);
+        let lw = if two { w - rw - 24.0 } else { w };
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 24.0;
+            ui.vertical(|ui| { ui.set_width(lw); self.home_left(ui); if !two { ui.add_space(12.0); self.home_right(ui); } });
+            if two { ui.vertical(|ui| { ui.set_width(rw); self.home_right(ui) }); }
+        });
+    }
+
+    fn home_left(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.y = 10.0;
+        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 54.0), Sense::hover());
+        let p = ui.painter().clone();
+        self.pic(&p, "mark", Rect::from_min_size(r.min, Vec2::new(46.0, 52.0)));
+        p.text(r.min + Vec2::new(60.0, 15.0), egui::Align2::LEFT_CENTER, "Gambito", f_brand(26.0), CREAM);
+        p.text(r.min + Vec2::new(60.0, 40.0), egui::Align2::LEFT_CENTER, tl("Gratuito, sem anúncios, sem conta e de código aberto (GPL-3.0)."), f_text(14.0), MUTED);
+
+        let (title, sub) = match self.kept_game() { Some((_, _, _, t, s)) => (tl("Continuar a partida"), format!("{t} · {s}")), None => (tl("Jogar"), tr!("Contra o {} · Elo {}", self.engines[self.opp].name, self.elo)) };
+        let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 66.0), Sense::click());
+        let r = raised(ui, &resp, rect, true, 10.0);
+        self.icon(&p, "play", Rect::from_center_size(Pos2::new(r.left() + 46.0, r.center().y), Vec2::splat(48.0)), &resp);
+        p.text(Pos2::new(r.left() + 86.0, r.center().y - 11.0), egui::Align2::LEFT_CENTER, title, f_semi(22.0), INK);
+        let g = fit(ui, sub, f_med(14.0), Color32::from_rgb(92, 68, 20), r.width() - 110.0);
+        p.galley(Pos2::new(r.left() + 86.0, r.center().y + 13.0 - g.size().y / 2.0), g, INK);
+        if named(resp, title).clicked() { self.back_to_game(); self.tab = 0; }
+        ui.add_space(2.0);
+
+        let daily_open = self.progress.daily.is_none_or(|d| d.0 != today());
+        if self.entry(ui, 68.0, "puzzles", tl("Exercícios"), tl("Puzzles do Lichess por tema, com dicas e a solução explicada."), if daily_open { tl("1 novo") } else { "" }) { self.pz_hub = true; self.tab = 3; }
+        let next = self.next_lesson().map_or(tl("Todas as lições concluídas").into(), |l| tr!("Próxima lição: {}", tl(LESSONS[l].title)));
+        if self.entry(ui, 68.0, "learn", tl("Aprender"), &next, &format!("{}/{}", self.lessons_done(), LESSONS.len())) { self.lesson = None; self.tab = 4; }
+        if self.entry(ui, 68.0, "games", tl("Jogos"), &tr!("{} jogos curtos de visão, memória e cálculo.", games::GAMES.len()), "") { self.tab = 6; }
+        if self.entry(ui, 68.0, "analyse", tl("Analisar"), tl("Revê as tuas partidas do chess.com, do Lichess ou de um PGN, lance a lance."), "") { self.an_view = 0; self.tab = 1; }
+
+        if self.my_games.is_empty() { return; }
+        ui.add_space(4.0);
+        egui::Frame::new().fill(PANEL).corner_radius(5.0).inner_margin(16.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(semi(tl("Partidas jogadas no Gambito"), 16.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if ui.add(egui::Button::new(med(tl("Ver todas"), 13.5).color(GOLD)).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.an_view = 2; self.tab = 1; });
+            });
+            self.my_games_list(ui, 3);
+        });
+    }
+
+    fn home_right(&mut self, ui: &mut egui::Ui) {
+        ui.spacing_mut().item_spacing.y = 10.0;
+        if let Some(i) = daily(&self.puzzles, today()) {
+            egui::Frame::new().fill(PANEL).corner_radius(5.0).inner_margin(16.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                self.card_title(ui, "daily", tl("Puzzle do dia"), &tr!("Rating {}", self.puzzles[i].rating));
+                let (r, resp) = ui.allocate_exact_size(Vec2::splat(ui.available_width().min(380.0)), Sense::click());
+                let (pos, last) = train::puzzle_start(&self.puzzles[i]);
+                self.mini_board(&ui.painter_at(r), r, &pos, pos.turn() == Color::Black, last, &[]);
+                let done = self.progress.daily.is_some_and(|d| d.0 == today());
+                if gold_btn(ui, if done { tl("Ver outra vez") } else { tl("Resolver agora") }, None, Vec2::new(ui.available_width(), 46.0)) || resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { self.start_puzzle(i, None, true); self.tab = 3; }
+                ui.add_space(2.0);
+            });
+        }
+        egui::Frame::new().fill(PANEL).corner_radius(5.0).inner_margin(16.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = Vec2::splat(8.0);
+            ui.label(semi(tl("O teu progresso"), 16.0));
+            let pr = &self.progress;
+            let tile = |ui: &mut egui::Ui, w: f32, v: String, l: &str, col: Color32| {
+                let (r, _) = ui.allocate_exact_size(Vec2::new(w, 62.0), Sense::hover());
+                ui.painter().rect_filled(r, 5.0, CARD);
+                ui.painter().text(r.min + Vec2::new(12.0, 21.0), egui::Align2::LEFT_CENTER, v, f_semi(22.0), col);
+                ui.painter().text(r.min + Vec2::new(12.0, 45.0), egui::Align2::LEFT_CENTER, l, f_med(12.5), MUTED);
+                r
+            };
+            let w = ui.available_width();
+            let r = tile(ui, w, format!("{:.0}", pr.rating), tl("rating de puzzles"), GOLD);
+            spark(ui.painter(), Rect::from_min_max(Pos2::new(r.left() + 126.0, r.top() + 12.0), r.max - Vec2::splat(12.0)), &train::rating_series(&pr.history));
+            ui.horizontal(|ui| {
+                tile(ui, (w - 8.0) / 2.0, pr.solved.to_string(), tl("puzzles resolvidos"), CREAM);
+                tile(ui, (w - 8.0) / 2.0, pr.best_streak.to_string(), tl("melhor série"), CREAM);
+            });
+            card(ui, |ui| {
+                ui.label(semi(format!("{}/{}", self.lessons_done(), LESSONS.len()), 22.0));
+                ui.label(med(tl("lições concluídas"), 12.5).color(MUTED));
+                bar(ui, self.lessons_done() as f32 / LESSONS.len() as f32);
             });
         });
-        ui.add_space(8.0);
-        let done = self.lessons_done();
-        ui.label(egui::RichText::new(tr!("{} de {} lições concluídas", done, LESSONS.len())).size(13.0).color(MUTED));
-        let (bar, _) = ui.allocate_exact_size(Vec2::new(w.min(320.0), 6.0), Sense::hover());
-        ui.painter().rect_filled(bar, 3.0, Color32::from_rgb(38, 38, 43));
-        let fill = motion::enter(self.page_age(), 0.1, 0.5);
-        if fill < 1.0 { ui.ctx().request_repaint(); }
-        if done > 0 { ui.painter().rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * done as f32 / LESSONS.len() as f32 * fill, 6.0)), 3.0, GOLD); }
-        ui.add_space(20.0);
+    }
 
-        let groups: [(&str, &'static str); 4] = [("Táticas", "lesson_tactics"), ("Mates", "lesson_mates"), ("Finais", "lesson_endgames"), ("Aberturas", "lesson_openings")];
-        let cols = if w > 1000.0 { 4 } else { 2 };
-        let gap = 16.0;
-        let cw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-        let mut open = None;
-        for (ci, chunk) in groups.chunks(cols).enumerate() {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for (n, (group, img)) in chunk.iter().enumerate() {
-                  ui.scope(|ui| {
-                    let list: Vec<usize> = (0..LESSONS.len()).filter(|&i| LESSONS[i].group == *group).collect();
-                    let h = 150.0 + 12.0 + list.len() as f32 * 46.0 + 8.0;
-                    let (slot, _) = ui.allocate_exact_size(Vec2::new(cw, h), Sense::hover());
-                    let (rect, alpha) = motion::card(slot, self.page_age(), ci * cols + n, 0.0);
-                    if alpha < 1.0 { ui.ctx().request_repaint(); }
-                    ui.multiply_opacity(alpha);
-                    ui.painter().rect_filled(rect, 20.0, PANEL);
-                    let top = Rect::from_min_size(rect.min, Vec2::new(cw, 150.0));
-                    self.art_cover(ui, img, Rect::from_min_size(top.min + Vec2::new(0.0, 6.0), Vec2::new(cw, 96.0)), 20, 0.5); // above the title
-                    let p = ui.painter();
-                    p.rect_stroke(rect, 20.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
-                    p.text(Pos2::new(rect.left() + 18.0, top.bottom() - 44.0), egui::Align2::LEFT_TOP, tl(group), f_semi(22.0), CREAM);
-                    let mut y = top.bottom() + 6.0;
-                    for &l in &list {
-                        let r = Rect::from_min_size(Pos2::new(rect.left() + 10.0, y), Vec2::new(cw - 20.0, 44.0));
-                        y += 46.0;
-                        let resp = ui.interact(r, egui::Id::new(("lesson", l)), Sense::click());
-                        let p = ui.painter();
-                        let hv = motion::hover(ui.ctx(), resp.id, resp.hovered());
-                        if hv > 0.0 { p.rect_filled(r, 10.0, Color32::from_rgb(26, 26, 30).gamma_multiply(hv)); if hv < 1.0 { ui.ctx().request_repaint(); } }
-                        p.line_segment([Pos2::new(r.left() + 6.0, r.top()), Pos2::new(r.right() - 6.0, r.top())], Stroke::new(1.0, Color32::from_rgb(30, 30, 34)));
-                        let (status, finished) = self.lesson_status(l);
-                        let started = !finished && status.contains('/');
-                        let c = Pos2::new(r.left() + 18.0, r.center().y);
-                        if finished { p.circle_filled(c, 8.0, POS); } else { p.circle_stroke(c, 7.0, Stroke::new(2.0, if started { GOLD } else { Color32::from_rgb(74, 74, 82) })); }
-                        p.text(Pos2::new(r.left() + 36.0, r.center().y), egui::Align2::LEFT_CENTER, tl(LESSONS[l].title), f_med(15.0), CREAM);
-                        // the circle already says "to do": the text only for started (3/5) and finished
-                        if started || finished { p.text(Pos2::new(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, if finished { "✓".to_string() } else { status }, egui::FontId::proportional(13.0), if finished { POS } else { GOLD }); }
-                        if resp.clicked() { open = Some(l); }
-                    }
-                  });
-                }
-            });
-            ui.add_space(gap);
+    /// The first line of a card: icon, title, and a grey note on the right.
+    pub(crate) fn card_title(&mut self, ui: &mut egui::Ui, icon: &str, title: &str, note: &str) {
+        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
+        let p = ui.painter().clone();
+        self.pic(&p, icon, Rect::from_min_size(r.min, Vec2::splat(26.0)));
+        p.text(Pos2::new(r.left() + 34.0, r.center().y), egui::Align2::LEFT_CENTER, title, f_semi(16.0), CREAM);
+        p.text(Pos2::new(r.right(), r.center().y), egui::Align2::RIGHT_CENTER, note, f_med(13.0), MUTED);
+    }
+
+    /// The games played in Gambito against the engine, newest first.
+    fn my_games_list(&mut self, ui: &mut egui::Ui, max: usize) {
+        let mut pick = None;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (i, g) in self.my_games.iter().enumerate().rev().take(max) {
+            let (r, resp) = list_row(ui, 56.0);
+            let p = ui.painter().clone();
+            p.hline(r.x_range(), r.top(), Stroke::new(1.0, Color32::from_rgb(42, 40, 37)));
+            let h = |k: &str| g.header(k).unwrap_or("?");
+            let (white, black, res) = (h("White"), h("Black"), h("Result"));
+            let me_white = ["Tu", "You"].contains(&white); // the name is written in the language of the day it was played
+            let won = match res { "1-0" => Some(true), "0-1" => Some(false), _ => None };
+            let both = !me_white && !["Tu", "You"].contains(&black);
+            result_badge(&p, Pos2::new(r.left() + 22.0, r.center().y), match won { Some(_) if both => 3, Some(w) => (w != me_white) as u8, None => 2 });
+            let g1 = fit(ui, format!("{white} – {black}"), f_med(14.0), CREAM, r.width() - 80.0);
+            p.galley(Pos2::new(r.left() + 48.0, r.center().y - 10.0 - g1.size().y / 2.0), g1, CREAM);
+            p.text(Pos2::new(r.left() + 48.0, r.center().y + 10.0), egui::Align2::LEFT_CENTER, format!("{} · {} · {}", res.replace("1/2", "½"), tr!("{} lances", g.moves.len().div_ceil(2)), h("Date")), f_text(12.5), MUTED);
+            ico(&p, Ico::ChevR, Pos2::new(r.right() - 16.0, r.center().y), 14.0, MUTED);
+            if resp.clicked() { pick = Some(i); }
         }
-        if let Some(l) = open { self.open_lesson(l); }
+        if let Some(i) = pick { let g = self.my_games[i].clone(); self.load_pgn_game(&g); }
     }
 
     // ---------- Analisar ----------
 
-    fn analyse_page(&mut self, ui: &mut egui::Ui) {
-        let w = ui.available_width();
-        ui.label(semi(tl("Analisar partidas"), 32.0));
-        ui.label(egui::RichText::new(tl("Abre uma partida terminada: o Gambito avalia cada lance e mostra onde a partida mudou.")).size(15.0).color(Color32::from_rgb(184, 178, 161)));
-        ui.add_space(18.0);
-        if !self.msg.is_empty() { ui.label(egui::RichText::new(&self.msg).color(AMBER)); ui.add_space(8.0); }
-        let gap = 20.0;
-        let two = w > 980.0;
-        let lw = if two { (w - gap) * 0.62 } else { w };
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.allocate_ui_with_layout(Vec2::new(lw, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_width(lw);
-                self.chesscom_card(ui);
-                if !two { ui.add_space(gap); self.pgn_card(ui); ui.add_space(gap); self.my_games_card(ui); }
-            });
-            if two {
-                ui.allocate_ui_with_layout(Vec2::new(w - lw - gap, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                    ui.set_width(w - lw - gap);
-                    self.pgn_card(ui);
-                    ui.add_space(gap);
-                    self.my_games_card(ui);
-                });
-            }
-        });
+    /// The way into a review: a board at its start and, beside it, where the game comes from.
+    fn analyse_screen(&mut self, ui: &mut egui::Ui, content: Rect) {
+        let (area, panel) = Self::split(content);
+        let (board, top, bottom) = self.board_group(ui, area);
+        self.fit_pieces((board.width() / 8.0 * ui.ctx().pixels_per_point()).round() as u32);
+        self.mini_board(&ui.painter().clone(), board, &Chess::default(), false, None, &[]);
+        self.strip(ui, top, Color::Black, tl("Pretas"), "", false);
+        self.strip(ui, bottom, Color::White, tl("Brancas"), "", false);
+        let view = self.an_view;
+        let (icon, title) = [("analyse", tl("Analisar")), ("online", tl("As tuas partidas online")), ("play", tl("Partidas jogadas no Gambito"))][view as usize];
+        let (back, rest) = self.panel_head(ui, panel, icon, title, view > 0);
+        if back { self.an_view = 0; }
+        self.panel_parts(ui, rest, ("analyse", view), 0.0, &mut |s, ui| match view {
+            1 => s.online_games(ui),
+            2 => if s.my_games.is_empty() { ui.add(egui::Label::new(text(tl("As partidas que acabares contra a engine ficam aqui, para as reveres."), 14.0, MUTED)).wrap()); } else { s.my_games_list(ui, 200) },
+            _ => s.analyse_start(ui),
+        }, &mut |_, _| {});
     }
 
-    fn chesscom_card(&mut self, ui: &mut egui::Ui) {
-        egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(20.0).inner_margin(egui::Margin::symmetric(20, 18)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(semi(tl("As tuas partidas online"), 18.0));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // the site: chess.com or Lichess (a segmented switch)
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(220.0, 34.0), Sense::hover());
-                    let p = ui.painter();
-                    p.rect_filled(r, 10.0, BG);
-                    p.rect_stroke(r, 10.0, Stroke::new(1.0, LINE2), egui::StrokeKind::Inside);
-                    let slide = motion::glide(ui.ctx(), egui::Id::new("cc_site"), self.cc_site as f32, 0.18);
-                    let half = (r.width() - 6.0) / 2.0;
-                    p.rect_filled(Rect::from_min_size(r.min + Vec2::new(3.0 + slide * half, 3.0), Vec2::new(half, r.height() - 6.0)), 8.0, GOLD_BG);
-                    for (k, name) in ["chess.com", "Lichess"].into_iter().enumerate() {
-                        let rr = Rect::from_min_size(r.min + Vec2::new(3.0 + k as f32 * half, 3.0), Vec2::new(half, r.height() - 6.0));
-                        let resp = ui.interact(rr, egui::Id::new(("cc_site_btn", k)), Sense::click());
-                        let on = self.cc_site == k as u8;
-                        ui.painter().text(rr.center(), egui::Align2::CENTER_CENTER, name, f_med(14.0), if on { GOLD } else if resp.hovered() { CREAM } else { MUTED });
-                        if resp.clicked() && !on && !self.cc_busy {
-                            self.cc_site = k as u8;
-                            self.cc_games.clear();
-                            self.cc_archives.clear();
-                            self.cc_loaded = 0;
-                            self.cc_query.clear();
-                            self.cc_err.clear();
-                        }
-                    }
-                });
-            });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                egui::Frame::new().fill(BG).stroke(Stroke::new(1.0, LINE2)).corner_radius(12.0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let (r, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
-                        ico(ui.painter(), Ico::Search, r.center(), 20.0, MUTED);
-                        let te = ui.add(egui::TextEdit::singleline(&mut self.cc_user).frame(egui::Frame::NONE).hint_text(tl("utilizador")).desired_width((ui.available_width() - 140.0).max(80.0)).font(egui::FontId::proportional(15.0)));
-                        if te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !self.cc_busy { self.cc_search(false); }
-                    });
-                });
-                if gold_btn(ui, tl("Procurar"), None, Vec2::new(116.0, 44.0)) && !self.cc_busy { self.cc_search(false); }
-            });
-            ui.label(egui::RichText::new(tl("Só o nome de utilizador sai do teu computador, e só quando carregas em Procurar.")).size(12.5).color(MUTED));
-            if self.cc_busy {
-                ui.label(egui::RichText::new(tl("A buscar partidas…")).color(MUTED));
-                ui.add_space(6.0);
-                for _ in 0..5 {
-                    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::hover());
-                    motion::skeleton_row(ui.painter(), row, self.time);
-                }
-                ui.ctx().request_repaint();
+    fn analyse_start(&mut self, ui: &mut egui::Ui) {
+        ui.add(egui::TextEdit::multiline(&mut self.pgn_text).hint_text(tl("Cola aqui o PGN (de qualquer site)…")).desired_rows(4).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(12, 10)));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.add_enabled_ui(!self.pgn_text.trim().is_empty(), |ui| gold_btn(ui, tl("Abrir partida"), None, Vec2::new(ui.available_width() - 48.0, 40.0))).inner {
+                let t = self.pgn_text.clone();
+                if !self.try_pgn(&t) { self.notify(1, tl("Não encontrei nenhuma partida neste texto.")); }
             }
-            if !self.cc_err.is_empty() { ui.label(egui::RichText::new(&self.cc_err).color(AMBER)); }
-            ui.add_space(8.0);
-            let user = self.cc_query.clone();
-            let mut pick = None;
-            for (i, g) in self.cc_games.iter().enumerate().take(300) {
-                let white = g.white.eq_ignore_ascii_case(&user);
-                let (my_res, opp, opp_elo) = if white { (&g.white_result, &g.black, g.black_elo) } else { (&g.black_result, &g.white, g.white_elo) };
-                let won = my_res == "win";
-                let drew = g.white_result != "win" && g.black_result != "win";
-                let (tag, bg, fg) = if won { (tl("V"), Color32::from_rgb(43, 107, 63), Color32::from_rgb(234, 247, 238)) } else if drew { (tl("E"), Color32::from_rgb(58, 58, 64), CREAM) } else { (tl("D"), Color32::from_rgb(107, 42, 35), Color32::from_rgb(251, 233, 230)) };
-                let (row, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
-                let p = ui.painter();
-                if resp.hovered() { p.rect_filled(row, 10.0, Color32::from_rgb(24, 24, 28)); }
-                p.line_segment([row.left_top(), row.right_top()], Stroke::new(1.0, Color32::from_rgb(28, 28, 32)));
-                // the result at a glance: a coloured bar, then the letter
-                p.rect_filled(Rect::from_min_size(Pos2::new(row.left() + 2.0, row.top() + 10.0), Vec2::new(4.0, row.height() - 20.0)), 2.0, bg.lerp_to_gamma(fg, 0.25));
-                let badge = Rect::from_min_size(Pos2::new(row.left() + 14.0, row.center().y - 14.0), Vec2::splat(28.0));
-                p.rect_filled(badge, 8.0, bg);
-                p.text(badge.center(), egui::Align2::CENTER_CENTER, tag, f_semi(14.0), fg);
-                let elo = opp_elo.map_or("?".to_string(), |e| e.to_string());
-                p.text(Pos2::new(row.left() + 56.0, row.center().y - 10.0), egui::Align2::LEFT_CENTER, format!("{opp} ({elo})"), f_med(15.0), CREAM);
-                let side = if white { tl("com as brancas") } else { tl("com as pretas") };
-                let mut line2 = format!("{side} · {} · {}", g.time_class, chesscom::date(g.end_time));
-                if g.moves > 0 { line2 += &format!(" · {}", tr!("{} lances", g.moves)); }
-                if !g.opening.is_empty() { line2 += &format!(" · {}", g.opening); }
-                let room = row.width() - 56.0 - 160.0;
-                let mut job = egui::text::LayoutJob::simple_singleline(line2, egui::FontId::proportional(12.5), MUTED);
-                job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 1, break_anywhere: true, overflow_character: Some('…') };
-                let gal = ui.fonts_mut(|f| f.layout_job(job));
-                let p = ui.painter();
-                p.galley(Pos2::new(row.left() + 56.0, row.center().y + 3.0), gal, MUTED);
-                // my accuracy, when the site has it (as on chess.com / Chessigma)
-                if let Some((wa, ba)) = g.acc {
-                    let a = if white { wa } else { ba };
-                    let pill = Rect::from_min_size(Pos2::new(row.right() - 152.0, row.center().y - 13.0), Vec2::new(56.0, 26.0));
-                    p.rect_filled(pill, 8.0, Color32::from_rgb(30, 30, 35));
-                    p.text(pill.center(), egui::Align2::CENTER_CENTER, format!("{a:.1}"), f_semi(13.5), if a >= 85.0 { POS } else if a >= 70.0 { CREAM } else { AMBER });
-                }
-                let open = Rect::from_min_size(Pos2::new(row.right() - 86.0, row.center().y - 17.0), Vec2::new(80.0, 34.0));
-                p.rect_stroke(open, 10.0, Stroke::new(1.5, GOLD_LINE), egui::StrokeKind::Inside);
-                if resp.hovered() { p.rect_filled(open, 10.0, GOLD_BG); }
-                p.text(open.center(), egui::Align2::CENTER_CENTER, tl("Abrir"), f_med(14.0), GOLD);
-                if resp.clicked() { pick = Some(i); }
-            }
-            if self.cc_games.is_empty() && !self.cc_busy {
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::new(150.0, 100.0), Sense::hover());
-                    self.art_cover(ui, "empty_state", r, 12, 1.0);
-                    ui.add(egui::Label::new(egui::RichText::new(if self.cc_site == 1 { tl("Escreve o teu nome de utilizador do Lichess para veres as tuas partidas.") } else { tl("Escreve o teu nome de utilizador do chess.com para veres as tuas partidas.") }).size(14.0).color(MUTED)).wrap());
-                });
-            }
-            if let Some(i) = pick { self.load_cc_game(i); }
-            if !self.cc_games.is_empty() && self.cc_loaded < self.cc_archives.len() && !self.cc_busy {
-                ui.add_space(8.0);
-                if dark_btn(ui, tl("Carregar mais antigas"), None, Vec2::new(200.0, 40.0), false) { self.cc_search(true); }
-            }
+            if icon_btn(ui, Ico::Folder, Vec2::splat(40.0), false, true, tl("Abrir ficheiro…")) { self.pick_file(); }
         });
-    }
-
-    /// The games played in Gambito against the engine, newest first.
-    fn my_games_card(&mut self, ui: &mut egui::Ui) {
-        egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(20.0).inner_margin(egui::Margin::symmetric(20, 18)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(semi(tl("Partidas jogadas no Gambito"), 18.0));
-            if self.my_games.is_empty() {
-                ui.label(egui::RichText::new(tl("As partidas que acabares contra a engine ficam aqui, para as reveres.")).size(13.0).color(MUTED));
-                return;
-            }
-            ui.add_space(6.0);
-            let mut pick = None;
-            for (i, g) in self.my_games.iter().enumerate().rev().take(50) {
-                let (row, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
-                let p = ui.painter();
-                if resp.hovered() { p.rect_filled(row, 10.0, Color32::from_rgb(24, 24, 28)); }
-                p.line_segment([row.left_top(), row.right_top()], Stroke::new(1.0, Color32::from_rgb(28, 28, 32)));
-                let (w, b) = (g.header("White").unwrap_or("?"), g.header("Black").unwrap_or("?"));
-                p.text(Pos2::new(row.left() + 6.0, row.center().y - 8.0), egui::Align2::LEFT_CENTER, format!("{w} – {b}"), f_med(14.5), CREAM);
-                let res = g.header("Result").unwrap_or("*");
-                p.text(Pos2::new(row.left() + 6.0, row.center().y + 10.0), egui::Align2::LEFT_CENTER,
-                    format!("{res} · {} · {}", tr!("{} lances", g.moves.len().div_ceil(2)), g.header("Date").unwrap_or("")), egui::FontId::proportional(12.0), MUTED);
-                let open = Rect::from_min_size(Pos2::new(row.right() - 76.0, row.center().y - 15.0), Vec2::new(70.0, 30.0));
-                p.rect_stroke(open, 10.0, Stroke::new(1.5, GOLD_LINE), egui::StrokeKind::Inside);
-                if resp.hovered() { p.rect_filled(open, 10.0, GOLD_BG); }
-                p.text(open.center(), egui::Align2::CENTER_CENTER, tl("Abrir"), f_med(13.5), GOLD);
-                if resp.clicked() { pick = Some(i); }
-            }
-            if let Some(i) = pick { let g = self.my_games[i].clone(); self.load_pgn_game(&g); }
-        });
-    }
-
-    fn pgn_card(&mut self, ui: &mut egui::Ui) {
-        egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(20.0).inner_margin(egui::Margin::symmetric(20, 18)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(semi(tl("PGN de qualquer site"), 18.0));
-            ui.label(egui::RichText::new(tl("Cola o texto, arrasta um ficheiro .pgn para a janela, ou abre-o.")).size(13.0).color(MUTED));
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(text(tl("Cola o texto, arrasta um ficheiro .pgn para a janela, ou abre-o."), 13.0, MUTED)).wrap());
+        if !self.msg.is_empty() { ui.add(egui::Label::new(text(&self.msg, 13.5, AMBER)).wrap()); }
+        if self.pgn_games.len() > 1 {
             ui.add_space(8.0);
-            ui.add(egui::TextEdit::multiline(&mut self.pgn_text).hint_text(tl("Cola aqui o PGN (de qualquer site)…")).desired_rows(8).desired_width(f32::INFINITY));
-            ui.add_space(10.0);
-            let w = (ui.available_width() - 10.0) / 2.0;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                if gold_btn(ui, tl("Abrir partida"), None, Vec2::new(w, 46.0)) {
-                    let t = self.pgn_text.clone();
-                    if !self.try_pgn(&t) { self.msg = tl("Não encontrei nenhuma partida neste texto.").into(); }
-                }
-                if dark_btn(ui, tl("Abrir ficheiro…"), None, Vec2::new(w, 46.0), false) {
-                    if let Some(p) = rfd::FileDialog::new().add_filter("PGN", &["pgn", "txt"]).pick_file() { self.open_file(&p); }
-                }
-            });
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new(tl("Também aceita vários jogos por ficheiro, comentários, variantes e posições iniciais (FEN).")).size(12.5).color(MUTED));
+            ui.label(semi(tr!("{} partidas neste ficheiro", self.pgn_games.len()), 15.0));
             let mut pick = None;
             for (i, g) in self.pgn_games.iter().enumerate().take(100) {
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label(format!("{} vs {}  {}", g.header("White").unwrap_or("?"), g.header("Black").unwrap_or("?"), g.header("Result").unwrap_or("")));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if dark_btn(ui, tl("Abrir"), None, Vec2::new(70.0, 32.0), true) { pick = Some(i); }
-                    });
-                });
+                let (r, resp) = list_row(ui, 34.0);
+                let h = |k: &str| g.header(k).unwrap_or("?").to_string();
+                let t = fit(ui, format!("{} – {}", h("White"), h("Black")), f_med(14.0), CREAM, r.width() - 80.0);
+                ui.painter().galley(Pos2::new(r.left() + 10.0, r.center().y - t.size().y / 2.0), t, CREAM);
+                ui.painter().text(Pos2::new(r.right() - 10.0, r.center().y), egui::Align2::RIGHT_CENTER, h("Result"), f_text(13.0), MUTED);
+                if resp.clicked() { pick = Some(i); }
             }
-            if let Some(i) = pick { let g = self.pgn_games[i].clone(); self.load_pgn_game(&g); self.game_idx = Some((1, i)); }
-        });
+            if let Some(i) = pick { self.open_game(1, i); }
+        }
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.y = 8.0;
+        if self.entry(ui, 56.0, "online", tl("As tuas partidas online"), tl("chess.com e Lichess, pelo nome de utilizador"), "") { self.an_view = 1; }
+        let n = tr!("{} partidas", self.my_games.len());
+        if self.entry(ui, 56.0, "play", tl("Partidas jogadas no Gambito"), &n, "") { self.an_view = 2; }
+        if self.entry(ui, 56.0, "analyse", tl("Análise livre"), tl("Sem engine: tu moves as brancas e as pretas."), "") { self.new_game(Color::White); self.both = true; self.after_move(); self.tab = 0; self.panel_tab = 1; }
+        if self.entry(ui, 56.0, "editor", tl("Editar tabuleiro"), tl("Põe as peças onde quiseres e analisa daí."), "") { self.back_to_game(); self.tab = 0; self.panel_tab = 0; self.start_edit(); }
+        if self.entry(ui, 56.0, "image", tl("Importar imagem"), tl("Lê a posição de um print do tabuleiro."), "") { self.pick_file(); }
+        ui.add(egui::Label::new(text(tl("Também aceita vários jogos por ficheiro, comentários, variantes e posições iniciais (FEN)."), 13.0, MUTED)).wrap());
     }
 
-    // ---------- Definições ----------
-
-    fn settings_page(&mut self, ui: &mut egui::Ui) {
-        // the column is at most 780 px wide and sits in the middle, not against the left edge of a wide window
-        let avail = ui.available_width();
-        let w0 = avail.min(780.0);
-        let pad = ((avail - w0) / 2.0).max(0.0);
-        ui.horizontal_top(|ui| {
-            ui.add_space(pad);
-            ui.vertical(|ui| { ui.set_max_width(w0); ui.set_min_width(w0); self.settings_body(ui); });
+    fn online_games(&mut self, ui: &mut egui::Ui) {
+        let w = ui.available_width();
+        if let Some(k) = segmented(ui, "cc_site", w, &["chess.com", "Lichess"], self.cc_site as usize).filter(|_| !self.cc_busy) {
+            self.cc_site = k as u8;
+            self.cc_games.clear();
+            self.cc_archives.clear();
+            self.cc_loaded = 0;
+            self.cc_query.clear();
+            self.cc_err.clear();
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let te = ui.add_sized(Vec2::new(w - 108.0, 40.0), egui::TextEdit::singleline(&mut self.cc_user).hint_text(tl("utilizador")).margin(egui::Margin::symmetric(12, 10)).font(f_text(15.0)));
+            let enter = te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (gold_btn(ui, tl("Procurar"), None, Vec2::new(100.0, 40.0)) || enter) && !self.cc_busy { self.cc_search(false); }
         });
-    }
-
-    /// The look: a theme with one click, or board and pieces on their own, with a live sample beside them.
-    fn look_picker(&mut self, ui: &mut egui::Ui, w: f32) {
-        let cell = 62.0;
-        let (all, _) = ui.allocate_exact_size(Vec2::new(w, 316.0), Sense::hover());
-        let p = ui.painter().clone();
-        let (mut board, mut set, mut pack) = (skin::board(), skin::set(), sound::pack());
-        let hit = |ui: &mut egui::Ui, r: Rect, id: (&str, usize), tip: &str| {
-            let resp = ui.interact(r, ui.id().with(id), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-            let k = motion::press(ui.ctx(), &resp);
-            let out = (r.scale_from_center(k), resp.hovered(), resp.clicked());
-            if !tip.is_empty() { resp.on_hover_text(tip); }
-            out
-        };
-        let title = |y: f32, t: &str| { p.text(all.min + Vec2::new(0.0, y), egui::Align2::LEFT_TOP, t, f_med(14.0), MUTED); };
-        let knight = shakmaty::Piece { color: Color::White, role: Role::Knight };
-        let king = shakmaty::Piece { color: Color::Black, role: Role::King };
-        title(0.0, tl("Tema"));
-        for (k, (name, b, s, snd)) in skin::THEMES.into_iter().enumerate() {
-            let r = Rect::from_min_size(all.min + Vec2::new(k as f32 * 142.0, 24.0), Vec2::new(132.0, 92.0));
-            let (r, hot, click) = hit(ui, r, ("theme", k), "");
-            let on = (board, set, pack) == (b, s, snd);
-            option_frame(&p, r, on, hot);
-            let sw = Rect::from_center_size(Pos2::new(r.center().x, r.top() + 36.0), Vec2::splat(52.0));
-            self.draw_swatch(&p, sw, b, 5);
-            self.draw_sample(&p, sw, s, knight);
-            p.text(Pos2::new(r.center().x, r.bottom() - 16.0), egui::Align2::CENTER_CENTER, tl(name), f_med(14.0), if on { GOLD } else { CREAM });
-            if click { (board, set, pack) = (b, s, snd); sound::set_pack(pack); i18n::save_setting("sounds", serde_json::json!(pack)); sound::play(sound::Snd::Move); }
-        }
-        title(132.0, tl("Tabuleiro"));
-        for k in 0..skin::BOARDS.len() {
-            let r = Rect::from_min_size(all.min + Vec2::new(k as f32 * 53.0, 156.0), Vec2::splat(43.0));
-            let (r, hot, click) = hit(ui, r, ("board", k), tl(skin::BOARDS[k].name));
-            self.draw_swatch(&p, r, k, 6);
-            p.rect_stroke(r, 6.0, Stroke::new(if board == k { 3.0 } else { 1.0 }, if board == k { GOLD } else if hot { CREAM } else { LINE }), egui::StrokeKind::Outside);
-            if click { board = k; }
-        }
-        title(216.0, tl("Peças"));
-        for k in 0..skin::SET_COUNT {
-            let r = Rect::from_min_size(all.min + Vec2::new(k as f32 * 106.0, 240.0), Vec2::new(98.0, 72.0));
-            let (r, hot, click) = hit(ui, r, ("set", k), "");
-            option_frame(&p, r, set == k, hot);
-            for (i, pc) in [knight, king].into_iter().enumerate() {
-                let q = Rect::from_center_size(Pos2::new(r.center().x + if i == 0 { -19.0 } else { 19.0 }, r.top() + 28.0), Vec2::splat(38.0));
-                p.rect_filled(q, if i == 0 { egui::CornerRadius { nw: 5, sw: 5, ne: 0, se: 0 } } else { egui::CornerRadius { nw: 0, sw: 0, ne: 5, se: 5 } }, if i == 0 { skin::BOARDS[board].dark } else { skin::BOARDS[board].light });
-                self.draw_sample(&p, q, k, pc);
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(text(tl("Só o nome de utilizador sai do teu computador, e só quando carregas em Procurar."), 12.5, MUTED)).wrap());
+        if !self.cc_err.is_empty() { ui.add(egui::Label::new(text(&self.cc_err, 13.5, AMBER)).wrap()); }
+        ui.add_space(8.0);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        if self.cc_busy && self.cc_games.is_empty() {
+            for _ in 0..6 {
+                let (r, _) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::hover());
+                motion::skeleton_row(ui.painter(), r, self.time);
             }
-            p.text(Pos2::new(r.center().x, r.bottom() - 13.0), egui::Align2::CENTER_CENTER, tl(skin::set_name(k)), f_med(13.0), if set == k { GOLD } else { CREAM });
-            if click { set = k; }
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
         }
-        if (board, set) != (skin::board(), skin::set()) {
-            skin::set_board(board); skin::set_set(set);
-            i18n::save_setting("theme", serde_json::json!(board));
-            i18n::save_setting("pieces", serde_json::json!(set));
+        let mut pick = None;
+        for (i, g) in self.cc_games.iter().enumerate().take(300) {
+            let (r, resp) = list_row(ui, 56.0);
+            if !ui.is_rect_visible(r) { continue; }
+            let white = g.white.eq_ignore_ascii_case(&self.cc_query);
+            let (mine, opp, elo, acc) = if white { (&g.white_result, &g.black, g.black_elo, g.acc.map(|a| a.0)) } else { (&g.black_result, &g.white, g.white_elo, g.acc.map(|a| a.1)) };
+            let kind = if mine == "win" { 0 } else if g.white_result != "win" && g.black_result != "win" { 2 } else { 1 };
+            let p = ui.painter().clone();
+            p.hline(r.x_range(), r.top(), Stroke::new(1.0, Color32::from_rgb(42, 40, 37)));
+            result_badge(&p, Pos2::new(r.left() + 20.0, r.center().y), kind);
+            // my accuracy, when the site has it
+            let mut right = r.right() - 30.0;
+            if let Some(a) = acc { right = p.text(Pos2::new(right, r.center().y), egui::Align2::RIGHT_CENTER, format!("{a:.1}"), f_semi(13.5), if a >= 85.0 { POS } else if a >= 70.0 { TEXT2 } else { AMBER }).left() - 10.0; }
+            ico(&p, Ico::ChevR, Pos2::new(r.right() - 14.0, r.center().y), 14.0, MUTED);
+            let x = r.left() + 44.0;
+            let t = fit(ui, format!("{opp} ({})", elo.map_or("?".to_string(), |e| e.to_string())), f_med(14.5), CREAM, right - x);
+            p.galley(Pos2::new(x, r.center().y - 10.0 - t.size().y / 2.0), t, CREAM);
+            let mut sub = format!("{} · {} · {}", if white { tl("com as brancas") } else { tl("com as pretas") }, g.time_class, chesscom::date(g.end_time));
+            if !g.opening.is_empty() { sub += &format!(" · {}", g.opening); }
+            let t = fit(ui, sub, f_text(12.5), MUTED, right - x);
+            p.galley(Pos2::new(x, r.center().y + 10.0 - t.size().y / 2.0), t, MUTED);
+            if resp.clicked() { pick = Some(i); }
         }
-        // the live sample: a corner of the real board, at its real size
-        self.fit_pieces((cell * ui.ctx().pixels_per_point()).round() as u32);
-        let view = Rect::from_min_size(Pos2::new(all.right() - 4.0 * cell, all.top() + 34.0), Vec2::splat(4.0 * cell));
-        let q = ui.painter_at(view);
-        self.draw_board(&q, Rect::from_min_size(view.min, Vec2::splat(8.0 * cell)));
-        let sq = |c: usize, r: usize| Rect::from_min_size(view.min + Vec2::new(c as f32, r as f32) * cell, Vec2::splat(cell));
-        for (c, r) in [(1, 1), (1, 2)] { q.rect_filled(sq(c, r), 0.0, skin::highlight()); }
-        for (r, line) in ["nbqk", "p.r.", ".P.P", "NBQK"].iter().enumerate() {
-            for (c, ch) in line.chars().enumerate() {
-                if let Some(pc) = shakmaty::Piece::from_char(ch) { skin::draw_piece(&q, self.piece(pc), sq(c, r), Color32::WHITE); }
-            }
+        if self.cc_games.is_empty() && !self.cc_busy {
+            ui.add(egui::Label::new(text(if self.cc_site == 1 { tl("Escreve o teu nome de utilizador do Lichess para veres as tuas partidas.") } else { tl("Escreve o teu nome de utilizador do chess.com para veres as tuas partidas.") }, 14.0, TEXT2)).wrap());
         }
-    }
-
-    fn settings_body(&mut self, ui: &mut egui::Ui) {
-        ui.label(semi(tl("Definições"), 32.0));
-        ui.add_space(16.0);
-        let w = ui.available_width().min(780.0);
-        let section = |ui: &mut egui::Ui, title: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
-            egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(20.0).inner_margin(egui::Margin::symmetric(22, 16)).show(ui, |ui| {
-                ui.set_width(w - 44.0);
-                ui.label(semi(title, 18.0));
-                ui.add_space(8.0);
-                add(ui);
-            });
-            ui.add_space(14.0);
-        };
-        let row = |ui: &mut egui::Ui, label: &str, help: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
-            ui.horizontal(|ui| {
-                ui.set_min_height(52.0);
-                ui.vertical(|ui| {
-                    if help.is_empty() { ui.add_space(14.0); } // one line: level with its control
-                    ui.label(med(label, 15.5));
-                    if !help.is_empty() { ui.label(egui::RichText::new(help).size(13.0).color(MUTED)); }
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| add(ui));
-            });
-        };
-        let names: Vec<String> = self.engines.iter().map(|e| e.name.clone()).collect();
-        let mut lang = i18n::lang();
-        let (mut new_opp, mut new_ana) = (self.opp, self.ana);
-        let (mut both, mut hints_on, mut elo) = (self.both, self.hints_on, self.elo);
-        let mut add_engine = false;
-        let mut check_copied = false;
-        section(ui, tl("Geral"), &mut |ui| {
-            row(ui, tl("Língua"), tl("Na primeira vez, segue a do Windows."), &mut |ui| {
-                egui::ComboBox::from_id_salt("lang").width(220.0).selected_text(i18n::LANGS[lang].1).show_ui(ui, |ui| {
-                    for (i, (_, name)) in i18n::LANGS.iter().enumerate() { ui.selectable_value(&mut lang, i, *name); }
-                });
-            });
-        });
-        let mut anim = motion::on();
-        let mut snd = sound::on();
-        section(ui, tl("Tabuleiro e peças"), &mut |ui| self.look_picker(ui, w - 44.0));
-        let (mut pack, mut vol) = (sound::pack(), sound::volume());
-        let mut hear = None;
-        section(ui, tl("Som e movimento"), &mut |ui| {
-            row(ui, tl("Sons"), tl("Lances, capturas, xeques, fim da partida e respostas certas ou erradas."), &mut |ui| { toggle(ui, &mut snd); });
-            row(ui, tl("Som das peças"), "", &mut |ui| {
-                ui.add_enabled_ui(snd, |ui| for k in (0..sound::PACKS.len()).rev() {
-                    let (r, resp) = ui.allocate_exact_size(Vec2::new(128.0, 38.0), Sense::click());
-                    let r = r.scale_from_center(motion::press(ui.ctx(), &resp));
-                    option_frame(ui.painter(), r, pack == k, resp.hovered());
-                    ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, tl(sound::PACKS[k].name), f_med(14.0), if pack == k { GOLD } else { CREAM });
-                    if resp.clicked() { pack = k; hear = Some(sound::Snd::Move); }
-                });
-            });
-            row(ui, tl("Volume"), "", &mut |ui| {
-                ui.add_enabled_ui(snd, |ui| {
-                    if ui.add(egui::Button::new(egui::RichText::new(tl("Ouvir")).size(13.0)).corner_radius(8.0)).clicked() { hear = Some(sound::Snd::Capture); }
-                    ui.label(med(vol.to_string(), 15.0));
-                    ui.spacing_mut().slider_width = 200.0;
-                    ui.visuals_mut().selection.bg_fill = GOLD;
-                    let r = ui.add(egui::Slider::new(&mut vol, 0..=100).show_value(false).trailing_fill(true));
-                    if r.drag_stopped() || r.changed() && !r.dragged() { hear = Some(sound::Snd::Move); }
-                });
-            });
-            row(ui, tl("Animações"), tl("Movimento suave nos ecrãs, botões e peças. Desliga para reduzir o movimento."), &mut |ui| { toggle(ui, &mut anim); });
-        });
-        if anim != motion::on() { motion::set_on(anim); i18n::save_setting("motion", serde_json::json!(anim)); }
-        if snd != sound::on() { sound::set_on(snd); i18n::save_setting("sound", serde_json::json!(snd)); if snd { hear = Some(sound::Snd::Move); } }
-        if pack != sound::pack() { sound::set_pack(pack); i18n::save_setting("sounds", serde_json::json!(pack)); }
-        if vol != sound::volume() { sound::set_volume(vol); }
-        if hear.is_some() && i18n::setting("volume").and_then(|v| v.as_u64()) != Some(vol as u64) { i18n::save_setting("volume", serde_json::json!(vol)); } // when the slider is let go
-        if let Some(s) = hear { sound::play(s); }
-        section(ui, tl("Adversário"), &mut |ui| {
-            row(ui, tl("Engine"), "", &mut |ui| {
-                egui::ComboBox::from_id_salt("opp").width(220.0).selected_text(names[new_opp].as_str()).show_ui(ui, |ui| {
-                    for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut new_opp, i, n.as_str()); }
-                });
-            });
-            row(ui, tl("Força (Elo)"), tl("De 1000 a 2600."), &mut |ui| {
-                ui.label(med(elo.to_string(), 15.0));
-                ui.scope(|ui| {
-                    ui.spacing_mut().slider_width = 200.0;
-                    ui.visuals_mut().selection.bg_fill = GOLD;
-                    ui.add_enabled(!both, egui::Slider::new(&mut elo, 1000..=2600).step_by(50.0).show_value(false).trailing_fill(true));
-                });
-            });
-            row(ui, tl("Jogar os dois lados"), tl("Sem engine: tu moves as brancas e as pretas."), &mut |ui| { toggle(ui, &mut both); });
-        });
-        section(ui, tl("Sugestões"), &mut |ui| {
-            row(ui, tl("Mostrar as 3 melhores jogadas"), "", &mut |ui| { toggle(ui, &mut hints_on); });
-            row(ui, tl("Engine das sugestões e da análise"), tl("A força ajusta-se no próprio painel de sugestões."), &mut |ui| {
-                egui::ComboBox::from_id_salt("ana").width(220.0).selected_text(names[new_ana].as_str()).show_ui(ui, |ui| {
-                    for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut new_ana, i, n.as_str()); }
-                });
-            });
-        });
-        let missing: Vec<&'static str> = engine::known().iter().filter(|k| !engine::path(k).exists()).map(|k| k.name).collect();
-        section(ui, tl("Engines"), &mut |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for n in &names {
-                    egui::Frame::new().fill(ROW_ALT).stroke(Stroke::new(1.0, LINE)).corner_radius(10.0).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| { ui.label(med(n.as_str(), 14.0)); });
-                }
-            });
-            if !missing.is_empty() {
-                ui.add_space(6.0);
-                ui.add(egui::Label::new(egui::RichText::new(tr!("Não instaladas: {}. Volta a correr o instalador para as juntar.", missing.join(", "))).size(13.0).color(MUTED)).wrap());
-            }
+        if let Some(i) = pick { self.load_cc_game(i); }
+        if !self.cc_games.is_empty() && self.cc_loaded < self.cc_archives.len() {
             ui.add_space(10.0);
-            if dark_btn(ui, tl("Adicionar engine UCI…"), None, Vec2::new(220.0, 42.0), false) { add_engine = true; }
-        });
-        section(ui, tl("Sobre o Gambito"), &mut |ui| {
-            row(ui, &tr!("Versão {}", update::VERSION), tl("Gratuito, sem anúncios, sem conta e de código aberto (GPL-3.0)."), &mut |ui| {
-                if dark_btn(ui, tl("Copiar versão"), None, Vec2::new(150.0, 40.0), false) {
-                    ui.ctx().copy_text(format!("Gambito {}", update::VERSION));
-                    check_copied = true;
-                }
-            });
-        });
-        let mut check_now = false;
-        if update::available() {
-            let mut auto = update::auto();
-            let st = self.upd();
-            section(ui, tl("Atualizações"), &mut |ui| {
-                row(ui, tl("Procurar atualizações automaticamente"), tl("Uma vez por dia, no GitHub. Só é enviado o pedido da versão mais recente."), &mut |ui| { toggle(ui, &mut auto); });
-                row(ui, &tr!("Versão {}", update::VERSION), match &st {
-                    Upd::Checking => tl("A procurar…"),
-                    Upd::Latest => tl("Tens a versão mais recente."),
-                    Upd::Found(_) | Upd::Getting(_) | Upd::Restarting => tl("Há uma versão nova: usa o botão Atualizar no menu."),
-                    Upd::Failed(_) => tl("Não consegui ver se há versão nova."),
-                    Upd::Idle => "",
-                }, &mut |ui| { if dark_btn(ui, tl("Procurar agora"), None, Vec2::new(170.0, 40.0), false) { check_now = true; } });
-            });
-            if auto != update::auto() { update::set_auto(auto); }
-        }
-        if check_copied { self.notify(0, tl("Versão copiada.")); }
-        if check_now && !matches!(self.upd(), Upd::Checking | Upd::Getting(_) | Upd::Restarting) { self.check_update(true); }
-        if lang != i18n::lang() { i18n::set(lang); self.msg.clear(); self.request_hints(); }
-        if elo != self.elo { self.elo = elo; i18n::save_setting("elo", serde_json::json!(elo)); }
-        if both != self.both { self.both = both; self.thinking = false; self.after_move(); }
-        if hints_on != self.hints_on { self.hints_on = hints_on; i18n::save_setting("hints_on", serde_json::json!(hints_on)); self.request_hints(); }
-        if new_opp != self.opp {
-            self.opp = new_opp;
-            self.player = self.spawn(new_opp);
-            self.msg.clear();
-            if self.thinking { self.after_move(); }
-        }
-        if new_ana != self.ana {
-            self.ana = new_ana;
-            self.analyst = self.spawn_heavy(new_ana);
-            self.reviewer = self.spawn_heavy(new_ana);
-            self.msg.clear();
-            self.request_hints();
-        }
-        if add_engine {
-            if let Some(p) = rfd::FileDialog::new().add_filter("engine", &["exe"]).pick_file() { self.add_engine(p); }
+            if dark_btn(ui, if self.cc_busy { tl("A buscar partidas…") } else { tl("Carregar mais antigas") }, None, Vec2::new(w, 40.0), false) && !self.cc_busy { self.cc_search(true); }
         }
     }
+}
+
+/// A few choices side by side in one box; the knob slides to the chosen one. Returns the one just clicked.
+pub(crate) fn segmented(ui: &mut egui::Ui, id: &str, w: f32, names: &[&str], cur: usize) -> Option<usize> {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(w, 38.0), Sense::hover());
+    let cell = (w - 6.0) / names.len() as f32;
+    let at = |k: f32| Rect::from_min_size(r.min + Vec2::new(3.0 + k * cell, 3.0), Vec2::new(cell, 32.0));
+    ui.painter().rect_filled(r, 5.0, BG);
+    ui.painter().rect_stroke(r, 5.0, Stroke::new(1.0, LINE2), egui::StrokeKind::Inside);
+    ui.painter().rect_filled(at(motion::glide(ui.ctx(), egui::Id::unique(id), cur as f32, 0.18)), 5.0, FACE);
+    let mut pick = None;
+    for (k, name) in names.iter().enumerate() {
+        let resp = named(ui.interact(at(k as f32), egui::Id::unique((id, k)), Sense::click()), name);
+        ui.painter().text(at(k as f32).center(), egui::Align2::CENTER_CENTER, *name, f_med(14.0), if k == cur || resp.hovered() { CREAM } else { MUTED });
+        if resp.clicked() && k != cur { pick = Some(k); }
+    }
+    pick
 }
 
 #[cfg(test)]
