@@ -78,6 +78,12 @@ tag such as `v1.0.0` to also publish the Release with the installer.
 - The puzzle rating is a simple Elo (K = 40 for the first 15 puzzles, then 20), not Lichess's Glicko.
 - Promotion: a pawn reaching the last rank opens a column of four pieces over the square (`App::promo`); a click
   elsewhere cancels. Underpromotion puzzles are included. The mini-games still promote to a queen.
+- **Screenshots** (`src/vision.rs`, `src/moves.rs`; read on a thread, see `App::load_image`): a board is found by its lines
+  (seven evenly spaced, both ways) and by squares that take turns, whatever the colours; pieces are told by outline and
+  split in two sides by brightness. A list of moves is read without OCR: at each point only the legal moves are laid over
+  the words, the best lines are kept (beam search), then the letters of that very picture are learned and it is read
+  again. The list must start at move 1. `GAMBITO_IMAGE=file.png` opens a picture on start; the ignored tests
+  `boards_folder`, `moves_folder` and `pictures_folder` read whole folders.
 - **Engines and performance**: each engine is its own process, started when it has something to do and closed after
   2 minutes idle. A Stockfish costs about 250 MB plus ~28 MB per thread and ~50 MB for a 64 MB hash, so the one that
   plays uses 1 thread and 16 MB (`Engine::new`), and the ones for suggestions and reviews use up to 4 threads and

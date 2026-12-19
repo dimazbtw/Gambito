@@ -21,7 +21,7 @@ lessons, play engines at any strength, and see where your games were won or lost
 - **Games**: 11 short games for board vision and memory: recall the pawns, follow a knight's route, play blindfold,
   spot the check, a mate sprint, spot what changed, legal or illegal, a hanging-piece cash-out, safe squares, colour
   queens and pairs.
-- **Import games** from your chess.com or Lichess profile, from any PGN, or from a **screenshot** of a board (just press `Ctrl+V`).
+- **Import games** from your chess.com or Lichess profile, from any PGN, or from a **screenshot** of a board or of a move list (just press `Ctrl+V`).
 - **7 engines** to choose from (Stockfish, Berserk, Obsidian, Koivisto, Alexandria, Caissa, Viridithas), plus any UCI engine.
 - **Feels like a real board**: pieces you pick up and put down, three kinds of wooden sounds with a volume, twelve boards
   (walnut, marble, ice and lava among them) and four piece sets to mix as you like, promotion to any piece, drawing arrows and

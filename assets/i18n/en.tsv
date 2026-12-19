@@ -20,6 +20,7 @@ A força ajusta-se no próprio painel de sugestões.	The strength is set in the 
 A instalar agora	Installing now
 A instalar o Gambito e as engines…	Installing Gambito and the engines…
 A instalar…	Installing…
+A ler o print…	Reading the screenshot…
 A mais direta: atacas o peão de e4 logo no primeiro lance. Há pouca teoria para decorar.\n\nA dama recaptura e, quando o cavalo a ataca, vai para a5, onde está segura e crava o cavalo se o peão de d2 sair.\n\nCom c6 a dama ganha uma saída e o centro fica firme. O bispo de c8 sai para f5 ou g4 antes de jogares e6.	The most direct one: you attack the e4 pawn on the very first move. There is little theory to memorise.\n\nThe queen takes back and, when the knight hits it, goes to a5, where it is safe and pins the knight once the d2 pawn moves.\n\nWith c6 the queen gets a way out and the centre is firm. The c8 bishop comes out to f5 or g4 before you play e6.
 A partida terminou.	The game is over.
 A partida virou no lance {}.	The game turned on move {}.
@@ -328,7 +329,7 @@ Lição concluída	Lesson completed
 Lição concluída.	Lesson complete.
 Lição concluída: {}	Lesson complete: {}
 Longo	Long
-Lê a posição de um print do tabuleiro.	Reads a board from a screenshot.
+Lê um print do tabuleiro ou da lista de jogadas.	Reads a screenshot of a board or of a move list.
 Língua	Language
 Madeira	Wood
 Madeira maciça	Solid wood
@@ -390,8 +391,8 @@ Não consegui ver se há versão nova.	Could not check for a new version.
 Não dá para trocar a vez: o rei de quem acabou de jogar ficaria em xeque.	Can't switch the turn: the king of the side that just moved would be in check.
 Não encontrei nenhuma partida neste ficheiro.	I found no game in this file.
 Não encontrei nenhuma partida neste texto.	I found no game in this text.
-Não encontrei o tabuleiro. Usa um print do tabuleiro verde (chess.com) ou castanho (lichess).	I couldn't find the board. Use a screenshot of the green (chess.com) or brown (lichess) board.
 Não encontrei puzzles com esse tema.	I found no puzzles on that theme.
+Não encontrei um tabuleiro nem uma lista de jogadas neste print. A lista tem de começar no lance 1.	I found no board and no move list in this screenshot. A move list must start at move 1.
 Não era isso	Not that
 Não instaladas: {}. Volta a correr o instalador para as juntar.	Not installed: {}. Run the installer again to add them.
 Não é isso.	Not that one.
@@ -436,6 +437,7 @@ Partida contra {}	Game against {}
 Partida de {} lances.	A {}-move game.
 Partida equilibrada: as duas cores jogaram com precisão parecida.	A balanced game: both sides played with similar accuracy.
 Partida importada.	Game imported.
+Partida lida do print: {} lances.	Game read from the screenshot: {} moves.
 Partida pronta.	Game ready.
 Partida seguinte	Next game
 Partidas jogadas no Gambito	Games played in Gambito

@@ -9,6 +9,7 @@ mod explain;
 mod games;
 mod learn;
 mod motion;
+mod moves;
 mod pgn;
 mod screens;
 mod settings;
@@ -288,7 +289,8 @@ struct App {
     looks: skin::Looks,
     rx: Receiver<Reply>,
     tex: HashMap<(Color, Role), egui::TextureHandle>,
-    tpl: Option<vision::Templates>, // piece shapes for reading screenshots, made on first use
+    tpl: Option<std::sync::Arc<vision::Templates>>, // piece shapes for reading screenshots, made on first use
+    picture: Option<Receiver<moves::Picture>>, // a screenshot being read
     import: Option<Import>,
     loaded: Option<GameInfo>,  // set while a PGN / chess.com game is open
     pgn_text: String,
@@ -350,7 +352,7 @@ impl App {
             player: Engine::new(&exe, tx.clone(), ctx.clone()),
             analyst: Engine::heavy(&exe, tx.clone(), ctx.clone()),
             tx, ctx, engines, opp: 0, ana: 0, time: 0.0, anim: None, badge_t: (usize::MAX, 0.0), hints_t0: 0.0, enter: None, lift: (false, 0.0), back: None, mate_t: (usize::MAX, 0.0, false), board_rect: Rect::NOTHING, dev_mouse: 0,
-            rx, tex: HashMap::new(), looks: skin::Looks::new(), tpl: None, import: None, brush: None, loaded: None, pgn_text: String::new(), pgn_games: vec![], cc_user: String::new(), cc_query: String::new(),
+            rx, tex: HashMap::new(), looks: skin::Looks::new(), tpl: None, picture: None, import: None, brush: None, loaded: None, pgn_text: String::new(), pgn_games: vec![], cc_user: String::new(), cc_query: String::new(),
             cc_games: vec![], cc_archives: vec![], cc_loaded: 0, cc_busy: false, cc_err: String::new(), cc_site: 0, tab_t: (u8::MAX, 0.0), net_tx, net_rx, marks: vec![], mark_from: None, promo: None, resigned: false, check_t: (usize::MAX, 0.0), my_games: load_my_games(),
             mode: Mode::Free, snapshot: None, puzzles: puzzles.join().unwrap(), progress: train::Progress::load(), rng: train::Rng::new(), pz_theme: None, pz_hub: true, pz_left: HashMap::new(), pz_counts: None, learn_sel: None, preview: None, lesson: None, step: 0, play_stop: usize::MAX,
         };
@@ -376,6 +378,7 @@ impl App {
         // dev hooks for checking the look without touching the screen:
         // GAMBITO_PGN=<file> GAMBITO_TAB=<0..5> GAMBITO_LESSON=<n> GAMBITO_SHOT=<png>
         if let Some(t) = std::env::var_os("GAMBITO_PGN").and_then(|p| std::fs::read_to_string(p).ok()) { app.try_pgn(&t); }
+        if let Some(p) = std::env::var_os("GAMBITO_IMAGE") { app.open_file(p.as_ref()); }
         if let Ok(t) = std::env::var("GAMBITO_TAB") { app.tab = t.parse().unwrap_or(0); }
         // GAMBITO_PANEL=<0..2> GAMBITO_HINT_ELO=<1000..2600>: the board panel tab and the suggestions' strength
         // GAMBITO_MARKS="e2e4:0 g1f3:1 d5:2": right-button drawings (arrow or square, then the colour)
@@ -1038,6 +1041,7 @@ impl App {
             }
         }
         let mut fresh = false;
+        if let Some(p) = self.picture.as_ref().and_then(|r| r.try_recv().ok()) { self.picture = None; self.show_picture(p); }
         while let Ok(r) = self.rx.try_recv() {
             match r {
                 Reply::Play { fen, uci } if !self.both && !self.resigned && fen == fen_of(&self.pos) => {
@@ -1116,19 +1120,42 @@ impl App {
     }
 
     // ---------- screenshot import ----------
-    /// Reads a board screenshot; true if it gave a legal position (now on the board, in Jogar).
-    fn load_image(&mut self, img: image::RgbImage) -> bool {
-        match vision::read_board(&img, self.tpl.get_or_insert_with(|| vision::Templates::new(&skin::known_shapes()))) {
-            Ok(scan) => {
+    fn templates(&mut self) -> &mut std::sync::Arc<vision::Templates> {
+        self.tpl.get_or_insert_with(|| std::sync::Arc::new(vision::Templates::new(&skin::known_shapes())))
+    }
+
+    /// Reads a screenshot in the background: a big one can take a few seconds.
+    fn load_image(&mut self, img: image::RgbImage) {
+        let (tpl, ctx) = (self.templates().clone(), self.ctx.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || { let _ = tx.send(moves::read_picture(&img, &tpl)); ctx.request_repaint(); });
+        self.picture = Some(rx);
+        self.notify(0, tl("A ler o print…"));
+    }
+
+    /// The screenshot was read: show the game or the position, and say how it went.
+    fn show_picture(&mut self, p: moves::Picture) {
+        let ok = match p {
+            moves::Picture::Game(moves, at) => {
+                let mut pos = Chess::default();
+                let sans = moves.into_iter().map(|m| { let s = SanPlus::from_move(pos.clone(), m.clone()).to_string(); pos.play_unchecked(m); s }).collect();
+                self.load_pgn_game(&pgn::Game { headers: vec![], moves: sans });
+                if at > 0 { self.view = (at < self.hist.len()).then_some(at); }
+                self.msg = tr!("Partida lida do print: {} lances.", self.mvs.len());
+                true
+            }
+            moves::Picture::Board(scan) => {
                 let white_top = vision::white_on_top(&scan.grid);
-                self.import = Some(Import { grid: scan.grid, sils: scan.sils, white_top, white_to_move: !white_top, edit: false });
+                self.import = Some(Import { grid: scan.grid, sils: scan.sils, white_top, white_to_move: scan.turn.map_or(!white_top, |t| t == Color::White), edit: false });
                 self.brush = None;
                 self.tab = 0; // show it, wherever the picture was pasted
                 self.panel_tab = 0;
                 self.apply_import(tl("Posição lida do print. Se houver peças mal lidas, corrige-as com o editor."))
             }
-            Err(e) => { self.msg = e; false }
-        }
+            moves::Picture::Nothing(e) => { self.msg = e; false }
+        };
+        let m = self.msg.clone();
+        self.notify(if ok { 0 } else { 1 }, m);
     }
 
     /// Builds the position from the (possibly edited) scan. If it is illegal with the chosen side to move,
@@ -1174,7 +1201,7 @@ impl App {
     /// Remember the piece shapes of the current (corrected) scan, so the next screenshots of this style read right.
     fn learn_import(&mut self) {
         let Some(i) = &self.import else { return };
-        let n = self.tpl.get_or_insert_with(|| vision::Templates::new(&skin::known_shapes())).learn(&i.grid, &i.sils);
+        let n = std::sync::Arc::make_mut(self.tpl.get_or_insert_with(|| std::sync::Arc::new(vision::Templates::new(&skin::known_shapes())))).learn(&i.grid, &i.sils);
         self.msg = tr!("Aprendi {} peças deste print. Os próximos prints com este estilo devem sair melhores.", n);
     }
 
@@ -1192,12 +1219,9 @@ impl App {
         self.notify(1, tl("Na área de transferência não há um print nem um PGN."));
     }
 
-    /// A pasted picture: read the board from it and say how it went.
     fn paste_image(&mut self, img: image::RgbImage) {
         self.last_paste = self.time;
-        let ok = self.load_image(img);
-        let m = self.msg.clone();
-        self.notify(if ok { 0 } else { 1 }, m);
+        self.load_image(img);
     }
 
     fn open_file(&mut self, path: &std::path::Path) {
@@ -1210,7 +1234,7 @@ impl App {
             return;
         }
         match image::open(path) {
-            Ok(im) => { self.load_image(im.to_rgb8()); }
+            Ok(im) => self.load_image(im.to_rgb8()),
             Err(e) => self.msg = tr!("Não consegui abrir a imagem: {}", e),
         }
     }

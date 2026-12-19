@@ -1132,7 +1132,7 @@ impl App {
         if self.entry(ui, 56.0, "play", tl("Partidas jogadas no Gambito"), &n, "") { self.an_view = 2; }
         if self.entry(ui, 56.0, "analyse", tl("Análise livre"), tl("Sem engine: tu moves as brancas e as pretas."), "") { self.new_game(Color::White); self.both = true; self.after_move(); self.tab = 0; self.panel_tab = 1; }
         if self.entry(ui, 56.0, "editor", tl("Editar tabuleiro"), tl("Põe as peças onde quiseres e analisa daí."), "") { self.back_to_game(); self.tab = 0; self.panel_tab = 0; self.start_edit(); }
-        if self.entry(ui, 56.0, "image", tl("Importar imagem"), tl("Lê a posição de um print do tabuleiro."), "") { self.pick_file(); }
+        if self.entry(ui, 56.0, "image", tl("Importar imagem"), tl("Lê um print do tabuleiro ou da lista de jogadas."), "") { self.pick_file(); }
         ui.add(egui::Label::new(text(tl("Também aceita vários jogos por ficheiro, comentários, variantes e posições iniciais (FEN)."), 13.0, MUTED)).wrap());
     }
 
