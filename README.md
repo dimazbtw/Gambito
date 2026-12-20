@@ -1,15 +1,18 @@
 # Gambito
 
 **Chess training and analysis for Windows.** Solve puzzles at your level, learn tactics, mates and endgames with short
-lessons, play engines at any strength, and see where your games were won or lost, move by move.
+lessons, play human-like opponents or engines at any strength, and see where your games were won or lost, move by move.
 
 > Gambito is a study tool. Using an engine during a game you are playing (online, rated, tournaments) breaks the
 > rules of every chess site. Imported games are finished games only.
 
 ## Features
 
-- **Play** against an engine from Elo 1000 to 2600, or both sides yourself, with the 3 best moves shown and explained
-  in plain words.
+- **Play a human-like opponent** (early access) from 1000 to 2200 (Lichess scale): Gambito's own small network, trained on millions of
+  positions from people's games, so it picks the moves, and makes the mistakes, that people of that rating do. It is new and still being tuned.
+- **Or play an engine** from Elo 1000 to 2600, or both sides yourself.
+- **Suggestions** explained in plain words: the engine's 3 best moves, or the 3 that people of a rating play most, with
+  how many play each one and which of them are mistakes.
 - **Game review** after every game: accuracy, a chart of the evaluation with the big moments marked, each move rated
   from brilliant to blunder, an estimated rating for the game, accuracy in the opening, middlegame and endgame, and a
   short summary of where the game turned. You choose the engine that reviews and how deep it looks; reviewed games are

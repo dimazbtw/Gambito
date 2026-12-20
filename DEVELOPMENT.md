@@ -46,7 +46,20 @@ tag such as `v1.0.0` to also publish the Release with the installer.
   real install: `GAMBITO_SETUP_NAME=GambitoTest` registers under another name; `--auto` starts installing at once;
   `GAMBITO_SETUP_PAGE=0..2` opens on that step (language, engines, folder); `GAMBITO_SHOT=file.png` with
   `GAMBITO_SHOT_AT=seconds` saves a picture of the window.
-- The opponent's Elo uses the engine's `UCI_Elo` when it has one; otherwise `Skill Level` or the search depth
+- **The Human** (`src/human.rs`, `assets/human.net`): a residual network (96 channels, 8 blocks, 1.42 M numbers in
+  16-bit floats, 2.8 MB, inside the exe) that gives the odds that a person plays each move, from the position, the last
+  move and the ratings. It was trained on 39 M positions of Lichess games (800 to 2800, blitz to classical, at least 30 s on
+  the clock). Plain Rust, about 35 ms a position. On 102,801 positions it never saw it picks the person's move 48.7% of
+  the time.
+  - Playing (`Job::Human`): picking by the odds alone gives away too much, so the first engine (Stockfish) has a quick look
+    (depth 6) at the moves people may well play (up to 8) and part of the mistakes is held back (`human::weights`), more
+    at high ratings. It answers after 0.5 to 2.7 s, sooner when the move is obvious. On 4200 new positions
+    (`like_people`) it gives away per move, in winning chances, against real people: 1000: 5.0 / 5.5, 1400: 4.8 / 5.1,
+    1800: 3.9 / 4.6, 2200: 4.0 / 3.2. Above 2200 it is not tuned.
+  - Suggestions (`Job::People`): the three likeliest moves with the network's own odds, rated like the moves of a game review
+    (`App::classify`) at depth 14.
+  - Tests that need the training folder or minutes: `same_as_torch`, `like_people`, `whole_games`.
+- The engine opponent's Elo uses the engine's `UCI_Elo` when it has one; otherwise `Skill Level` or the search depth
   (estimates, may need tuning per engine).
 - Suggestions: below the top of the strength slider the depth follows it (2 to 12) for short lines that are easy to
   follow. At the top (2600) there is no cap: `go infinite`, with the lines sent again at each finished depth, until
@@ -136,7 +149,7 @@ tag such as `v1.0.0` to also publish the Release with the installer.
   one can keep the computer awake); picking a piece up opens it, so the move is heard at once. Moves and captures change
   pitch slightly from one to the next.
 - **Settings** kept in `settings.json` (`i18n::setting` / `i18n::save_setting`): language, opponent strength,
-  suggestion strength, suggestions on/off, sounds on/off, sound pack (`sounds`), `volume`, board (`theme`, an index into
+  suggestion strength, suggestions on/off, the opponent (`human`), whose suggestions (`people`) and of what rating (`people_elo`), sounds on/off, sound pack (`sounds`), `volume`, board (`theme`, an index into
   `BOARDS`), pieces (`pieces`), and the engine (`review_engine`, by name) and depth (`review_depth`) of the reviews.
 - Games played against the engine (or both sides) are added to `%APPDATA%\Gambito\games.pgn` when they end or when
   the player resigns, and listed on the Analyse page.

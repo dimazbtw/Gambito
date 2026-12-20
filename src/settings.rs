@@ -127,28 +127,31 @@ impl App {
                 if let Some(s) = hear { sound::play(s); }
             }
             3 => {
-                row(ui, tl("Engine"), "", |ui| {
+                row(ui, tl("Contra quem"), if self.human { tl("Joga, e também erra, como uma pessoa do Elo que escolheres. Ainda em fase inicial.") } else { tl("Joga o melhor que sabe, dentro do Elo que escolheres.") }, |ui|
+                    if let Some(k) = choices(ui, &[tl("Humano"), tl("Engine")], !self.human as usize) && self.human != (k == 0) { self.set_human(k == 0); });
+                if !self.human { row(ui, tl("Engine"), "", |ui| {
                     let mut k = self.opp;
                     pick_engine(ui, "opp", &self.engines, &mut k);
                     if k != self.opp {
                         self.opp = k;
-                        self.player = self.spawn(k);
+                        self.spawn_player();
                         self.msg.clear();
                         if self.thinking { self.after_move(); }
                     }
-                });
-                row(ui, tl("Força (Elo)"), tl("De 1000 a 2600."), |ui| {
+                }); }
+                row(ui, tl("Força (Elo)"), if self.human { tl("De 1000 a 2200, na escala do Lichess.") } else { tl("De 1000 a 2600.") }, |ui| {
                     ui.add_sized(Vec2::new(40.0, 20.0), egui::Label::new(med(self.elo.to_string(), 14.5).color(GOLD)));
-                    if gold_slider(ui, &mut self.elo, 1000..=2600, 50.0, 200.0).changed() { save("elo", self.elo.into()); }
+                    let max = self.opp_max();
+                    if gold_slider(ui, &mut self.elo, 1000..=max, 50.0, 200.0).changed() { save("elo", self.elo.into()); }
                 });
                 row(ui, tl("Jogar os dois lados"), tl("Sem engine: tu moves as brancas e as pretas."), |ui| if toggle(ui, &mut self.both) { self.thinking = false; self.after_move(); });
             }
             4 => {
-                row(ui, tl("Mostrar as 3 melhores jogadas"), "", |ui| if toggle(ui, &mut self.hints_on) { save("hints_on", self.hints_on.into()); self.request_hints(); });
+                row(ui, tl("Mostrar sugestões"), tl("As três melhores jogadas da engine, ou as três que as pessoas mais jogam."), |ui| if toggle(ui, &mut self.hints_on) { save("hints_on", self.hints_on.into()); self.request_hints(); });
                 row(ui, tl("Engine das sugestões"), tl("A força ajusta-se no próprio painel de sugestões."), |ui| {
                     let mut k = self.ana;
                     pick_engine(ui, "ana", &self.engines, &mut k);
-                    if k != self.ana { self.ana = k; self.analyst = self.spawn_heavy(k); self.msg.clear(); self.request_hints(); }
+                    if k != self.ana { self.ana = k; self.spawn_analyst(); self.msg.clear(); self.request_hints(); }
                 });
             }
             5 => {

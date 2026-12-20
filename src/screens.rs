@@ -429,7 +429,7 @@ impl App {
         let (icon, title) = match &self.loaded {
             _ if self.main.is_some() || self.loaded.is_some() || self.review.is_some() => ("analyse", tl("Análise da partida").to_string()),
             _ if self.both => ("analyse", tl("Análise livre").into()),
-            _ => ("play", tr!("Partida contra {}", self.engines[self.opp].name)),
+            _ => ("play", self.versus()),
         };
         let (_, rest) = self.panel_head(ui, rect, icon, &title, false);
         let p = ui.painter().clone();
@@ -507,15 +507,31 @@ impl App {
         };
         let kind = self.menu;
         let editing = self.import.as_ref().is_some_and(|i| i.edit);
-        let mut pick = None;
+        let (mut pick, mut foe) = (None, None);
         let area = egui::Area::new(egui::Id::unique("board_menu")).fixed_pos(at).pivot(if kind == 1 { egui::Align2::LEFT_BOTTOM } else { egui::Align2::RIGHT_BOTTOM }).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
             egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0, LINE2)).corner_radius(10.0).inner_margin(6.0).show(ui, |ui| {
-                ui.set_width(250.0);
+                ui.set_width(if kind == 1 { 290.0 } else { 250.0 });
                 ui.spacing_mut().item_spacing.y = 0.0;
                 if kind == 1 {
-                    for (k, (icon, label)) in [(Ico::King, tl("Jogar de brancas")), (Ico::King, tl("Jogar de pretas")), (Ico::Users, tl("Os dois lados"))].into_iter().enumerate() { if item(ui, icon, label, false) { pick = Some(k as u8); } }
+                    egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(med(tl("Contra quem"), 13.0).color(MUTED));
+                            if self.human { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(text(tl("Humano em fase inicial"), 12.5, GOLD))); }
+                        });
+                        ui.add_space(6.0);
+                        foe = segmented(ui, "foe", ui.available_width(), &[tl("Humano"), &self.engines[self.opp].name], !self.human as usize);
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.label(text("Elo", 13.0, MUTED));
+                            let max = self.opp_max();
+                            let w = ui.available_width() - 48.0;
+                            if gold_slider(ui, &mut self.elo, 1000..=max, 50.0, w).changed() { i18n::save_setting("elo", self.elo.into()); }
+                            ui.label(med(self.elo.to_string(), 14.5).color(GOLD));
+                        });
+                    });
+                    ui.separator();
                     ui.add_space(4.0);
-                    if item(ui, Ico::Sliders, &format!("{} · Elo {}", self.engines[self.opp].name, self.elo), false) { pick = Some(3); }
+                    for (k, (icon, label)) in [(Ico::King, tl("Jogar de brancas")), (Ico::King, tl("Jogar de pretas")), (Ico::Users, tl("Os dois lados"))].into_iter().enumerate() { if item(ui, icon, label, false) { pick = Some(k as u8); } }
                     return;
                 }
                 if item(ui, Ico::Users, tl("Jogar os dois lados"), self.both) { pick = Some(4); }
@@ -536,9 +552,9 @@ impl App {
         });
         let outside = self.time > self.menu_t && ui.input(|i| i.pointer.any_click()) && !area.response.contains_pointer();
         if pick.is_some() || outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) { self.menu = 0; }
+        if let Some(k) = foe { self.set_human(k == 0); }
         match pick {
             Some(k @ 0..=2) => { self.both = k == 2; self.new_game(if k == 1 { Color::Black } else { Color::White }); self.both = k == 2; self.panel_tab = 0; }
-            Some(3) => { self.settings_at = Some(3); self.tab = 9; }
             Some(4) => { self.both = !self.both; self.thinking = false; self.after_move(); }
             Some(5) => self.swap_turn(),
             Some(6) => if editing { self.import = None; self.brush = None; } else { self.start_edit(); self.panel_tab = 0; },
@@ -704,12 +720,18 @@ impl App {
         if !self.hints_on {
             card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(med(tl("Mostrar as 3 melhores jogadas"), 14.5));
+                    ui.label(med(tl("Mostrar sugestões"), 14.5));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| if toggle(ui, &mut self.hints_on) { i18n::save_setting("hints_on", serde_json::json!(self.hints_on)); self.request_hints(); });
                 });
             });
             return;
         }
+        if matches!(self.mode, Mode::Free) {
+            let w = ui.available_width();
+            if let Some(k) = segmented(ui, "hintby", w, &[tl("Engine"), tl("Pessoas")], self.people as usize) { self.set_people(k == 1); }
+            ui.add_space(10.0);
+        }
+        if self.by_people() { return self.tab_people(ui); }
         if let Some(h) = self.hints.first().cloned() {
             egui::Frame::new().fill(HEAD).stroke(Stroke::new(1.0, GOLD_LINE)).corner_radius(10.0).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -738,7 +760,7 @@ impl App {
                 ui.set_width(ui.available_width());
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::click());
                 let p = ui.painter().clone();
-                p.circle_filled(Pos2::new(r.left() + 10.0, r.center().y), 10.0, Color32::from_rgb(27, 111, 209));
+                p.circle_filled(Pos2::new(r.left() + 10.0, r.center().y), 10.0, BLUE);
                 p.text(Pos2::new(r.left() + 10.0, r.center().y), egui::Align2::CENTER_CENTER, (i + 1).to_string(), f_semi(11.5), CREAM);
                 ui.scope_builder(egui::UiBuilder::new().max_rect(Rect::from_min_max(r.min + Vec2::new(28.0, 1.0), r.max - Vec2::new(26.0, 0.0))).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
                     eval_pill(ui, &h.ev, h.white_cp >= 0, 13.0);
@@ -756,6 +778,60 @@ impl App {
             });
             ui.add_space(6.0);
         }
+        if let Some(i) = toggled { self.expanded[i] = !self.expanded[i]; }
+    }
+
+    /// What people of a rating play here, how many of them, and what each move is worth.
+    fn tab_people(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(med(tl("Pessoas com este Elo"), 14.5));
+            ui.label(text(tl("escala do Lichess"), 12.5, MUTED));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(med(self.people_elo.to_string(), 14.5).color(GOLD)));
+        });
+        let w = ui.available_width() - 4.0;
+        if gold_slider(ui, &mut self.people_elo, 1000..=human::MAX, 50.0, w).changed() { i18n::save_setting("people_elo", self.people_elo.into()); self.request_hints(); }
+        ui.add_space(8.0);
+        let Some(crowd) = self.crowd.as_ref().filter(|_| !self.hints.is_empty()) else {
+            return card(ui, |ui| { ui.label(text(if self.waiting_hint { tl("A ver o que jogam as pessoas…") } else { tl("Sem sugestões para esta posição.") }, 14.0, MUTED)); });
+        };
+        let pct = |p: f32| if p < 0.01 { "<1%".to_string() } else { format!("{:.0}%", p * 100.0) };
+        let mut toggled = None;
+        for (i, h) in self.hints.iter().enumerate() {
+            let Some((share, class)) = h.played else { continue };
+            egui::Frame::new().fill(CARD).corner_radius(5.0).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
+                let (p, y) = (ui.painter().clone(), r.top() + 14.0);
+                p.circle_filled(Pos2::new(r.left() + 10.0, y), 10.0, BLUE);
+                p.text(Pos2::new(r.left() + 10.0, y), egui::Align2::CENTER_CENTER, (i + 1).to_string(), f_semi(11.5), CREAM);
+                p.image(self.piece(shakmaty::Piece { color: h.color, role: h.role }), Rect::from_center_size(Pos2::new(r.left() + 42.0, y), Vec2::splat(28.0)), UV, Color32::WHITE);
+                let san = p.text(Pos2::new(r.left() + 62.0, y), egui::Align2::LEFT_CENTER, &h.san, f_semi(16.0), CREAM);
+                draw_icon(&p, Pos2::new(san.right() + 18.0, y), 8.5, class);
+                p.text(Pos2::new(san.right() + 32.0, y), egui::Align2::LEFT_CENTER, class.label(), f_med(13.0), class.color());
+                p.text(Pos2::new(r.right() - 22.0, y), egui::Align2::RIGHT_CENTER, pct(share), f_semi(17.0), CREAM);
+                ico(&p, if self.expanded[i] { Ico::ChevD } else { Ico::ChevR }, Pos2::new(r.right() - 8.0, y), 16.0, if resp.hovered() { CREAM } else { MUTED });
+                let bar = Rect::from_min_size(Pos2::new(r.left(), r.bottom() - 5.0), Vec2::new(r.width(), 5.0));
+                p.rect_filled(bar, 2.5, LINE2);
+                p.rect_filled(Rect::from_min_size(bar.min, Vec2::new(bar.width() * share, 5.0)), 2.5, BLUE);
+                if named(resp, &format!("{}, {}, {}", h.san, class.label(), pct(share))).clicked() { toggled = Some(i); }
+                if self.expanded[i] {
+                    ui.add_space(4.0);
+                    let (bg, fg) = if class >= Class::Inaccuracy { (Color32::from_rgba_unmultiplied(230, 143, 42, 31), Color32::from_rgb(240, 220, 196)) } else { (Color32::from_rgba_unmultiplied(129, 182, 76, 26), Color32::from_rgb(217, 230, 214)) };
+                    egui::Frame::new().fill(bg).corner_radius(5.0).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(egui::Label::new(text(&h.text, 13.5, fg)).wrap());
+                    });
+                }
+            });
+            ui.add_space(6.0);
+        }
+        if crowd.rest > 0 { ui.label(text(tr!("Outras {} jogadas: {}", crowd.rest, pct(crowd.rest_p)), 12.5, MUTED)); ui.add_space(6.0); }
+        let theory = self.hints[0].played.is_some_and(|h| h.1 == Class::Book); // in the opening the best move is a matter of taste
+        if !theory { egui::Frame::new().fill(HEAD).stroke(Stroke::new(1.0, GOLD_LINE)).corner_radius(10.0).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let t = if crowd.top_is_best { tl("A mais jogada é também a melhor.").to_string() } else { tr!("A melhor é {}: {} das pessoas encontram-na.", crowd.best, pct(crowd.best_p)) };
+            ui.add(egui::Label::new(text(t, 14.0, TEXT2)).wrap());
+        }); }
         if let Some(i) = toggled { self.expanded[i] = !self.expanded[i]; }
     }
 
@@ -975,7 +1051,7 @@ impl App {
         p.text(r.min + Vec2::new(60.0, 15.0), egui::Align2::LEFT_CENTER, "Gambito", f_brand(26.0), CREAM);
         p.text(r.min + Vec2::new(60.0, 40.0), egui::Align2::LEFT_CENTER, tl("Gratuito, sem anúncios, sem conta e de código aberto (GPL-3.0)."), f_text(14.0), MUTED);
 
-        let (title, sub) = match self.kept_game() { Some((_, _, _, t, s)) => (tl("Continuar a partida"), format!("{t} · {s}")), None => (tl("Jogar"), tr!("Contra o {} · Elo {}", self.engines[self.opp].name, self.elo)) };
+        let (title, sub) = match self.kept_game() { Some((_, _, _, t, s)) => (tl("Continuar a partida"), format!("{t} · {s}")), None => (tl("Jogar"), tr!("Contra o {} · Elo {}", self.opp_name(), self.elo)) };
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 66.0), Sense::click());
         let r = raised(ui, &resp, rect, true, 10.0);
         self.icon(&p, "play", Rect::from_center_size(Pos2::new(r.left() + 46.0, r.center().y), Vec2::splat(48.0)), &resp);

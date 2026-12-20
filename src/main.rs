@@ -7,6 +7,7 @@ mod chesscom;
 mod engine;
 mod explain;
 mod games;
+mod human;
 mod learn;
 mod motion;
 mod moves;
@@ -102,7 +103,11 @@ fn save_engines(list: &[EngineEntry]) {
 }
 
 #[derive(Clone)]
-struct Hint { san: String, text: String, line: String, ev: String, white_cp: i32, role: Role, color: Color, from: Square, to: Square }
+struct Hint { san: String, text: String, line: String, ev: String, white_cp: i32, role: Role, color: Color, from: Square, to: Square,
+    played: Option<(f32, Class)> } // when they are people's moves: how many play it (0..1), and what it is worth
+
+/// What goes with the moves people play: the best one, with how many find it, and the moves not shown, with how many play them.
+struct Crowd { best: String, best_p: f32, top_is_best: bool, rest: usize, rest_p: f32 }
 
 /// Who played a loaded game (from PGN headers or chess.com).
 #[derive(Clone)]
@@ -254,6 +259,10 @@ struct App {
     eval_cp: i32,              // last known evaluation, centipawns from white's side (eval bar)
     eval_mate: bool,
     hint_elo: u32,             // strength of the suggestions (drives analysis depth)
+    human: bool,               // the opponent plays like a person (human.rs), not like the engine `opp`
+    people: bool,              // the suggestions are what people play, not the engine's best moves
+    people_elo: u32,           // ... people with this rating
+    crowd: Option<Crowd>,      // ... and what goes with them
     both: bool,
     hints: Vec<Hint>,
     waiting_hint: bool,
@@ -348,7 +357,7 @@ impl App {
         let mut app = App {
             pos: Chess::default(), hist: vec![], mvs: vec![], quality: vec![], view: None, review: None, reviewing: false, review_prog: (0, 0),
             reviewer: engine::Reviewer::new(&exe, 1, tx.clone(), ctx.clone()), rev: (0, 1), evals: HashMap::new(), review_by: String::new(), main: None, book: book.join().unwrap(), me: Color::White, flipped: false, sel: None, drag: None, last: None,
-            elo: 1500, hints_on: true, hint_elo: 2200, tab: 0, expanded: [true, false, false], menu: 0, menu_t: 0.0, face: [("", 0.0); 2], an_view: 0, settings_on: 0, settings_at: None, demo: (3, -100.0), stage: (usize::MAX, 0.0, usize::MAX, 0.0), panel_tab: 0, eval_shown: 50.0, art: HashMap::new(), show_picture: false, fen_text: String::new(), fen_editing: false, playing: false, play_t: 0.0, game_idx: None, shot_requested: false, eval_cp: 0, eval_mate: false, both: false, hints: vec![], waiting_hint: false, hint_at: 0, game: None, hint_deep: false, hint_paused: false, thinking: false, msg: String::new(), toast: None, result: None, last_paste: -10.0, upd: Default::default(), upd_told: false, upd_asked: false,
+            elo: 1500, hints_on: true, hint_elo: 2200, human: true, people: false, people_elo: 1500, crowd: None, tab: 0, expanded: [true, false, false], menu: 0, menu_t: 0.0, face: [("", 0.0); 2], an_view: 0, settings_on: 0, settings_at: None, demo: (3, -100.0), stage: (usize::MAX, 0.0, usize::MAX, 0.0), panel_tab: 0, eval_shown: 50.0, art: HashMap::new(), show_picture: false, fen_text: String::new(), fen_editing: false, playing: false, play_t: 0.0, game_idx: None, shot_requested: false, eval_cp: 0, eval_mate: false, both: false, hints: vec![], waiting_hint: false, hint_at: 0, game: None, hint_deep: false, hint_paused: false, thinking: false, msg: String::new(), toast: None, result: None, last_paste: -10.0, upd: Default::default(), upd_told: false, upd_asked: false,
             player: Engine::new(&exe, tx.clone(), ctx.clone()),
             analyst: Engine::heavy(&exe, tx.clone(), ctx.clone()),
             tx, ctx, engines, opp: 0, ana: 0, time: 0.0, anim: None, badge_t: (usize::MAX, 0.0), hints_t0: 0.0, enter: None, lift: (false, 0.0), back: None, mate_t: (usize::MAX, 0.0, false), board_rect: Rect::NOTHING, dev_mouse: 0,
@@ -360,6 +369,10 @@ impl App {
         // choices kept in settings.json
         let num = |k: &str| i18n::setting(k).and_then(|v| v.as_u64());
         if let Some(e) = num("elo") { app.elo = (e as u32).clamp(1000, 2600); }
+        if let Some(b) = i18n::setting("human").and_then(|v| v.as_bool()) { app.human = b; }
+        if let Some(b) = i18n::setting("people").and_then(|v| v.as_bool()) { app.people = b; }
+        if let Some(e) = num("people_elo") { app.people_elo = (e as u32).clamp(1000, human::MAX); }
+        app.elo = app.elo.min(app.opp_max());
         if let Some(e) = num("hint_elo") { app.hint_elo = (e as u32).clamp(1000, 2600); }
         let rev = i18n::setting("review_engine").and_then(|v| app.engines.iter().position(|e| Some(e.name.as_str()) == v.as_str())).unwrap_or(0);
         app.set_reviewer(rev, num("review_depth").map_or(1, |v| (v as usize).min(engine::LEVELS.len() - 1)));
@@ -458,11 +471,70 @@ impl App {
         }
         if self.pos.turn() != self.me {
             self.thinking = true;
-            let elo = if matches!(self.mode, Mode::Drill(_)) { 2600 } else { self.elo }; // endgame lessons: the best defence
-            self.player.send(Job::Play { fen: fen_of(&self.pos), elo });
+            let drill = matches!(self.mode, Mode::Drill(_)); // endgame lessons: the best defence
+            self.player.send(if self.human && !drill { Job::Human { pos: self.pos.clone(), last: self.last_at(self.hist.len()), elo: self.elo, seed: self.rng.next() } }
+                else { Job::Play { fen: fen_of(&self.pos), elo: if drill { 2600 } else { self.elo } } });
         } else {
             self.request_hints();
         }
+    }
+
+    // ---------- the opponent and the suggestions: an engine or people ----------
+
+    fn opp_name(&self) -> String { if self.human { tl("Humano").into() } else { self.engines[self.opp].name.clone() } }
+    fn opp_max(&self) -> u32 { if self.human { human::MAX } else { 2600 } }
+    fn versus(&self) -> String { if self.human { tl("Partida contra o Humano").into() } else { tr!("Partida contra {}", self.engines[self.opp].name) } }
+
+    /// The engine that plays: the one chosen, or the first (Stockfish) to look at what the Human is about to play.
+    fn spawn_player(&mut self) { self.player = self.spawn(if self.human { 0 } else { self.opp }); }
+    fn spawn_analyst(&mut self) { self.stop_deep_hint(); self.analyst = self.spawn_heavy(if self.people { 0 } else { self.ana }); }
+
+    fn set_human(&mut self, on: bool) {
+        self.human = on;
+        self.elo = self.elo.min(self.opp_max());
+        i18n::save_setting("human", on.into());
+        i18n::save_setting("elo", self.elo.into());
+        self.spawn_player();
+        self.msg.clear();
+        if self.thinking { self.after_move(); }
+    }
+
+    fn set_people(&mut self, on: bool) {
+        self.people = on;
+        i18n::save_setting("people", on.into());
+        self.spawn_analyst();
+        self.request_hints();
+    }
+
+    /// Do the suggestions come from people now? (Never in the endgame lessons: there they help to win.)
+    fn by_people(&self) -> bool { self.people && matches!(self.mode, Mode::Free) }
+
+    /// The move that led to position `i`.
+    fn last_at(&self, i: usize) -> engine::Last { self.mvs.get(i.checked_sub(1)?).and_then(|m| Some((m.from()?, dest(m)))) }
+
+    /// The moves people play, as suggestions.
+    fn show_people(&mut self, shown: &Chess, odds: &[(Move, f32)], judged: &[engine::Scored], second: Option<i32>) {
+        let find = |u: &str| odds.iter().find(|m| engine::uci(&m.0) == u);
+        let Some((top, best)) = judged.first().and_then(|j| Some((j, find(&j.1[0])?))) else { return }; // ponytail: a best move that is an underpromotion shows nothing
+        let (stm, before) = (shown.turn(), (top.0, top.1[0].clone(), second));
+        let best_san = SanPlus::from_move(shown.clone(), best.0.clone()).to_string();
+        self.hints = odds.iter().take(3).filter_map(|(m, p)| {
+            let j = judged.iter().find(|j| j.1[0] == engine::uci(m))?;
+            let class = self.classify(shown, m, Some(&before), Some(&(-j.0, String::new(), None))).0;
+            let (san, mut text, after) = explain(shown, m);
+            if class >= Class::Inaccuracy && !after.is_game_over() { // what punishes it, or the better move it misses
+                let reply = j.1.get(1).and_then(|u| UciMove::from_ascii(u.as_bytes()).ok()?.to_move(&after).ok()).filter(|r| explain::bites(&after, r));
+                text = match reply {
+                    Some(r) => { let (san, why, _) = explain(&after, &r); format!("{} {why}", if stm.is_white() { tr!("As pretas respondem com {}.", san) } else { tr!("As brancas respondem com {}.", san) }) }
+                    None => format!("{} {}", tr!("Deixa passar {}.", best_san), explain(shown, &best.0).1),
+                };
+            }
+            Some(Hint { san, text, line: String::new(), ev: String::new(), white_cp: if stm.is_white() { j.0 } else { -j.0 }, role: m.role(), color: stm, from: m.from()?, to: dest(m), played: Some((*p, class)) })
+        }).collect();
+        self.eval_cp = if stm.is_white() { top.0 } else { -top.0 };
+        self.eval_mate = false;
+        self.hints_t0 = self.time;
+        self.crowd = Some(Crowd { top_is_best: odds[0].0 == best.0, best: best_san, best_p: best.1, rest: odds.len().saturating_sub(3), rest_p: odds.iter().skip(3).map(|m| m.1).sum() });
     }
 
     /// Search depth for the suggestions: the "hint Elo" slider trades depth for how obvious the moves are.
@@ -483,6 +555,11 @@ impl App {
         let shown = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
         if self.hints_on && !shown.is_game_over() && (self.view.is_some() || shown.turn() == self.me) {
             self.waiting_hint = true;
+            if self.by_people() {
+                self.hint_deep = false;
+                let last = self.last_at(self.view.unwrap_or(self.hist.len()));
+                return self.analyst.send(Job::People { pos: shown, last, elo: self.people_elo });
+            }
             let children = children(&shown);
             self.hint_deep = self.hint_depth() == 0;
             self.analyst.send(Job::Hint { fen: fen_of(&shown), depth: self.hint_depth(), children });
@@ -620,7 +697,7 @@ impl App {
         let (line, kind) = if self.pos.is_checkmate() {
             let winner = !self.pos.turn();
             if self.both { (tr!("Partida de {} lances.", self.hist.len().div_ceil(2)), 0) }
-            else if winner == self.me { (tr!("Venceste o {} com Elo {}.", self.engines[self.opp].name, self.elo), 0) }
+            else if winner == self.me { (tr!("Venceste o {} com Elo {}.", self.opp_name(), self.elo), 0) }
             else { (tl("Vê na análise onde a partida mudou.").to_string(), 1) }
         } else if self.pos.is_stalemate() {
             (tl("Rei afogado: quem joga não tem lances e não está em xeque.").to_string(), 2)
@@ -638,7 +715,7 @@ impl App {
     fn save_my_game(&mut self) {
         if self.loaded.is_some() || self.hist.len() < 2 || !matches!(self.mode, Mode::Free) { return; }
         let name = |c: Color| if self.both { if c == Color::White { tl("Brancas").to_string() } else { tl("Pretas").to_string() } }
-            else if c == self.me { tl("Tu").to_string() } else { self.engines[self.opp].name.clone() };
+            else if c == self.me { tl("Tu").to_string() } else { self.opp_name() };
         let pgn = self.export_pgn();
         let date = chesscom::date(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())).replace('-', ".");
         let mut head = format!("[Event \"Gambito\"]
@@ -1017,7 +1094,9 @@ impl App {
             }
         };
         self.opp = i;
-        self.player = self.spawn(i);
+        self.human = false;
+        i18n::save_setting("human", false.into());
+        self.spawn_player();
         self.msg = tr!("Engine \"{}\" adicionada e escolhida como adversária.", self.engines[i].name);
         if self.thinking { self.after_move(); }
     }
@@ -1049,7 +1128,12 @@ impl App {
                         self.play(m);
                     }
                 }
-                Reply::Hint { fen, depth, lines } if fen == fen_of(self.pos_at(self.view.unwrap_or(self.hist.len()))) => {
+                Reply::People { fen, odds, judged, second } if self.by_people() && fen == fen_of(self.pos_at(self.view.unwrap_or(self.hist.len()))) => {
+                    self.waiting_hint = false;
+                    let shown = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
+                    self.show_people(&shown, &odds, &judged, second);
+                }
+                Reply::Hint { fen, depth, lines } if !self.by_people() && fen == fen_of(self.pos_at(self.view.unwrap_or(self.hist.len()))) => {
                     let first = std::mem::take(&mut self.waiting_hint); // later replies are the same search, deeper
                     self.hint_at = depth;
                     let shown = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
@@ -1084,7 +1168,7 @@ impl App {
                         let cp = cp_of(l);
                         let white_cp = if stm == Color::White { cp } else { -cp };
                         let ev = if l.mate { format!("{}#{}", if white_cp >= 0 { "+" } else { "-" }, l.score.abs()) } else { format!("{:+.1}", white_cp as f32 / 100.0) };
-                        Some(Hint { san, text, line: numbered(&shown, &sans), ev, white_cp, role: first.role(), color: stm, from: first.from()?, to: dest(&first) })
+                        Some(Hint { san, text, line: numbered(&shown, &sans), ev, white_cp, role: first.role(), color: stm, from: first.from()?, to: dest(&first), played: None })
                     }).collect();
                     if let Some(h) = self.hints.first() { self.eval_cp = h.white_cp; self.eval_mate = h.ev.contains('#'); }
                     if first { self.hints_t0 = self.time; }
@@ -1250,7 +1334,7 @@ impl App {
             return if self.pos.turn() == self.me { tl("Xeque-mate. Perdeste.").into() } else { tl("Xeque-mate. Ganhaste!").into() };
         }
         if self.pos.is_game_over() { return tl("Empate.").into(); }
-        if self.pos.turn() == self.me { format!("{}{}", tl("A tua vez"), if self.pos.is_check() { tl(" (xeque!)") } else { "" }) } else { tl("A engine está a pensar…").into() }
+        if self.pos.turn() == self.me { format!("{}{}", tl("A tua vez"), if self.pos.is_check() { tl(" (xeque!)") } else { "" }) } else if self.human && matches!(self.mode, Mode::Free) { tl("O Humano está a pensar…").into() } else { tl("A engine está a pensar…").into() }
     }
 
     // ---------- UI ----------
@@ -1442,6 +1526,7 @@ impl App {
             skin::draw_arrow(&p, mid(h.from), mid(h.to), cell, col, skin::knight_jump(h.from, h.to));
             // rank badge on the destination square (top-left corner; top-right is for the move rating icon)
             let badge = mid(h.to) + Vec2::new(-cell * 0.33, -cell * 0.33);
+            let badge = badge + Vec2::new(cell * 0.29 * self.hints[..i].iter().filter(|o| o.to == h.to).count() as f32, 0.0); // side by side on the same square
             p.circle_filled(badge, cell * 0.14, Color32::from_rgba_unmultiplied(10, 123, 214, (255.0 * fade) as u8));
             p.text(badge, egui::Align2::CENTER_CENTER, i + 1, f_semi(cell * 0.19), Color32::from_white_alpha((255.0 * fade) as u8));
         }
@@ -1600,6 +1685,8 @@ const GOLD_HI: Color32 = Color32::from_rgb(255, 201, 85);
 const GOLD_LO: Color32 = Color32::from_rgb(200, 146, 31);
 const GOLD_BG: Color32 = Color32::from_rgb(59, 50, 31);
 const GOLD_LINE: Color32 = Color32::from_rgb(146, 113, 46);
+/// The suggestions: their numbers and bars.
+const BLUE: Color32 = Color32::from_rgb(27, 111, 209);
 const INK: Color32 = Color32::from_rgb(28, 20, 4);       // text on gold
 const POS: Color32 = Color32::from_rgb(129, 182, 76);
 const NEG: Color32 = Color32::from_rgb(229, 101, 79);
@@ -1642,7 +1729,7 @@ fn eval_pill(ui: &mut egui::Ui, text: &str, white_better: bool, size: f32) {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Ico { Bars, Book, ChevL, ChevR, ChevD, SkipPrev, SkipNext, Play, Pause, Flip, Restart, Sliders, Pencil, Image, Copy, CheckCircle, Target,
+enum Ico { Bars, Book, ChevL, ChevR, ChevD, SkipPrev, SkipNext, Play, Pause, Flip, Restart, Pencil, Image, Copy, CheckCircle, Target,
     Download, Dots, Folder, List, Bulb, Undo, Trophy, Crown, Bolt, Cross, Flag, King, Knight, Users, Turn }
 
 /// Small vector icons, drawn with strokes so they take any colour and size.
@@ -1671,7 +1758,6 @@ fn ico(p: &egui::Painter, k: Ico, c: Pos2, s: f32, col: Color32) {
             line(&pts);
             fill(&[(end.0 - 1.0, end.1 - 6.0), (end.0 - 1.0, end.1 + 4.0), (end.0 + 6.0, end.1 - 1.0)]);
         }
-        Ico::Sliders => { line(&[(4.0, 7.0), (14.0, 7.0)]); line(&[(18.0, 7.0), (20.0, 7.0)]); line(&[(4.0, 17.0), (6.0, 17.0)]); line(&[(10.0, 17.0), (20.0, 17.0)]); p.circle_stroke(pt(16.0, 7.0), 2.0 * u, sw); p.circle_stroke(pt(8.0, 17.0), 2.0 * u, sw); }
         Ico::Pencil => { closed(&[(4.0, 20.0), (8.0, 20.0), (19.0, 9.0), (15.0, 5.0), (4.0, 16.0)]); line(&[(13.0, 7.0), (17.0, 11.0)]); }
         Ico::Image => { rect_s((3.5, 4.5), (20.5, 19.5), 2.5); p.circle_stroke(pt(9.0, 10.0), 1.8 * u, sw); line(&[(20.0, 16.0), (15.0, 11.5), (7.0, 19.5)]); }
         Ico::Copy => { rect_s((8.0, 8.0), (20.0, 20.0), 2.0); line(&[(16.0, 8.0), (16.0, 6.0), (14.0, 4.0), (6.0, 4.0), (4.0, 6.0), (4.0, 14.0), (6.0, 16.0), (8.0, 16.0)]); }
@@ -1981,7 +2067,7 @@ impl App {
             return match e { Some(e) => format!("{n} ({e})"), None => n.clone() };
         }
         if self.both { return if c == Color::White { tl("Brancas").into() } else { tl("Pretas").into() }; }
-        if c == self.me { tl("Tu").into() } else { self.engines[self.opp].name.clone() }
+        if c == self.me { tl("Tu").into() } else { self.opp_name() }
     }
 
     /// Second line under a player's name.

@@ -5,6 +5,7 @@
 1 novo	1 new
 1. Ocupa o centro com peões (e4, d4).\n2. Desenvolve cavalos e bispos antes de mexer a dama.\n3. Faz o roque cedo para pôr o rei em segurança.\n4. Não mexas a mesma peça duas vezes sem razão.\n5. Liga as torres.\n\nDepois pratica com puzzles da abertura: armadilhas e táticas que aparecem logo nos primeiros lances.	1. Take the centre with pawns (e4, d4).\n2. Develop knights and bishops before moving the queen.\n3. Castle early to put the king in safety.\n4. Don't move the same piece twice without a reason.\n5. Connect the rooks.\n\nThen practise with opening puzzles: traps and tactics that show up in the first few moves.
 A abertura dos românticos do século XIX. Dás o peão de f para dominar o centro e abrir a coluna f contra o rei preto.\n\nO cavalo em f3 impede o xeque da dama em h4. Se as pretas seguram o peão com g5, ataca logo a cadeia com h4.\n\nO cavalo salta para e5, o bispo aponta a f7 e o centro é teu. Mas atenção: o teu rei também ficou sem um peão à frente, por isso desenvolve depressa.	The opening of the 19th-century romantics. You give up the f-pawn to rule the centre and open the f-file against the black king.\n\nThe knight on f3 stops the queen check on h4. If Black holds the pawn with g5, attack the chain at once with h4.\n\nThe knight jumps to e5, the bishop aims at f7 and the centre is yours. But careful: your own king has lost a pawn in front of it too, so develop quickly.
+A afinar: posição {} de {}	Refining: position {} of {}
 A analisar…	Analysing…
 A análise aparece aqui no fim, com a precisão e os lances a rever.	The review shows up here at the end, with the accuracy and the moves to look at again.
 A atualização falhou: {}	The update failed: {}
@@ -22,6 +23,8 @@ A instalar o Gambito e as engines…	Installing Gambito and the engines…
 A instalar…	Installing…
 A ler o print…	Reading the screenshot…
 A mais direta: atacas o peão de e4 logo no primeiro lance. Há pouca teoria para decorar.\n\nA dama recaptura e, quando o cavalo a ataca, vai para a5, onde está segura e crava o cavalo se o peão de d2 sair.\n\nCom c6 a dama ganha uma saída e o centro fica firme. O bispo de c8 sai para f5 ou g4 antes de jogares e6.	The most direct one: you attack the e4 pawn on the very first move. There is little theory to memorise.\n\nThe queen takes back and, when the knight hits it, goes to a5, where it is safe and pins the knight once the d2 pawn moves.\n\nWith c6 the queen gets a way out and the centre is firm. The c8 bishop comes out to f5 or g4 before you play e6.
+A mais jogada é também a melhor.	The most played is also the best.
+A melhor é {}: {} das pessoas encontram-na.	The best is {}: {} of people find it.
 A partida terminou.	The game is over.
 A partida virou no lance {}.	The game turned on move {}.
 A posição lida não é legal: {}. Corrige as peças com o editor ou muda a vez.	The position read is not legal: {}. Fix the pieces with the editor or change whose turn it is.
@@ -35,6 +38,7 @@ A torre corta o rei numa fila ou coluna, como uma parede. O teu rei aproxima-se 
 A transferir…  {}%	Downloading…  {}%
 A transferir… ({} MB de {} MB)	Downloading… ({} MB of {} MB)
 A tua vez	Your move
+A ver o que jogam as pessoas…	Looking at what people play…
 A verificar…	Checking…
 Abertura	Opening
 Aberturas	Openings
@@ -70,10 +74,13 @@ Aprender	Learn
 Aprender estas peças	Learn these pieces
 Aprendi {} peças deste print. Os próximos prints com este estilo devem sair melhores.	I learned {} pieces from this screenshot. The next screenshots in this style should read better.
 As brancas	White
+As brancas respondem com {}.	White answers {}.
 As partidas analisadas ficam guardadas neste computador e abrem logo da próxima vez.	Reviewed games are kept on this computer and open at once the next time.
 As partidas que acabares contra a engine ficam aqui, para as reveres.	Games you finish against the engine are kept here, to review them.
 As peças desaparecem: segue os lances de cabeça e responde à pergunta.	The pieces disappear: follow the moves in your head and answer the question.
 As pretas	Black
+As pretas respondem com {}.	Black answers {}.
+As três melhores jogadas da engine, ou as três que as pessoas mais jogam.	The three best moves of the engine, or the three that people play most.
 As tuas partidas online	Your online games
 Ataque Fígado Frito	Fried Liver Attack
 Ataque ao rei	Attack on the king
@@ -128,6 +135,7 @@ Continuar a partida	Continue the game
 Contra d4, f5 controla a casa e4 e mostra logo a intenção: atacar na ala do rei.\n\nO cavalo em f6 e o peão em e6 seguram o centro. Cuidado com a diagonal de e8 a h5: o teu rei perdeu um peão de proteção.\n\nDepois do roque, a dama costuma ir para e8 e h5, e o ataque começa. É uma defesa ambiciosa e com mais risco.	Against d4, f5 controls the e4 square and shows its intention at once: to attack on the kingside.\n\nThe knight on f6 and the pawn on e6 hold the centre. Mind the diagonal from e8 to h5: your king has lost a protecting pawn.\n\nAfter castling, the queen often goes to e8 and h5, and the attack begins. It is an ambitious defence, with more risk.
 Contra d4, para quem gosta de atacar. Deixas as brancas fazerem um centro enorme e pões o bispo em g7.\n\nFazes o roque primeiro: o rei fica seguro antes de o centro abrir.\n\nAgora e5. Se as brancas fecham o centro com d5, o plano é avançar o peão de f e atacar o rei delas.	Against d4, for those who like to attack. You let White build a huge centre and put the bishop on g7.\n\nYou castle first: the king is safe before the centre opens.\n\nNow e5. If White closes the centre with d5, the plan is to push the f-pawn and attack the white king.
 Contra o {} · Elo {}	Against {} · Elo {}
+Contra quem	Opponent
 Contragambito Albin	Albin Countergambit
 Copiar FEN	Copy FEN
 Copiar PGN	Copy PGN
@@ -142,6 +150,7 @@ Damas por cores	Colour Queens
 Dar mate	Checkmate
 Das defesas mais seguras contra e4. Com c6 apoias d5 sem prender o bispo de c8, ao contrário da Francesa.\n\nTrocas em e4 e o bispo sai logo para f5, a atacar o cavalo.\n\nSe as brancas avançam o peão de h, abre a casa h7 para o bispo com h6. Depois: cavalo em d7, o outro em f6, e6 e roque.	One of the safest defences against e4. With c6 you support d5 without locking in the c8 bishop, unlike the French.\n\nYou trade on e4 and the bishop comes out to f5 at once, hitting the knight.\n\nIf White pushes the h-pawn, make room for the bishop on h7 with h6. Then: knight to d7, the other to f6, e6 and castle.
 Das mais respeitadas contra d4. O bispo crava o cavalo em b4 e impede as brancas de jogarem e4.\n\nFazes o roque e manténs a escolha: podes trocar em c3 e deixar às brancas peões dobrados.\n\nCom d5 e c5 atacas o centro pelos dois lados, com todas as peças a sair com facilidade.	One of the most respected against d4. The bishop pins the knight from b4 and stops White from playing e4.\n\nYou castle and keep your options: you can trade on c3 and leave White with doubled pawns.\n\nWith d5 and c5 you hit the centre from both sides, and all your pieces come out easily.
+De 1000 a 2200, na escala do Lichess.	From 1000 to 2200, on the Lichess scale.
 De 1000 a 2600.	From 1000 to 2600.
 Defendes d5 com o peão de c, para deixares a diagonal do bispo de c8 aberta.\n\nCom os cavalos cá fora, podes mesmo comer em c4 e ameaçar b5. Por isso as brancas costumam responder com a4.\n\nO bispo sai para f5 antes de jogares e6. É a grande vantagem da Eslava sobre o Gambito da Dama Recusado.	You defend d5 with the c-pawn, to keep the c8 bishop's diagonal open.\n\nWith the knights out, you can actually take on c4 and threaten b5. That is why White usually answers a4.\n\nThe bishop comes out to f5 before you play e6. That is the Slav's great advantage over the Queen's Gambit Declined.
 Defesa	Defence
@@ -159,6 +168,7 @@ Defesa máxima	Full-strength defence
 Defesa Índia do Rei	King's Indian Defence
 Defesas	Defences
 Definições	Settings
+Deixa passar {}.	Misses {}.
 Deixas as brancas ocuparem o centro, para o atacares depois com as peças.\n\nO bispo vai para g7 e olha para o centro pela diagonal grande.\n\nCom o rei em segurança, rompe com e5 ou c5. Não esperes demasiado: sem esse contra-ataque, as brancas ficam com espaço a mais.	You let White take the centre, to attack it later with your pieces.\n\nThe bishop goes to g7 and looks at the centre along the long diagonal.\n\nWith the king safe, break with e5 or c5. Don't wait too long: without that counter-attack, White has too much space.
 Descarrega a versão nova, fecha o Gambito e volta a abri-lo já atualizado.	Downloads the new version, closes Gambito and opens it again, updated.
 Descobre as casas que mudaram	Find the squares that changed
@@ -275,6 +285,8 @@ Gelo	Ice
 Geral	General
 Gratuito, sem anúncios, sem conta e de código aberto (GPL-3.0).	Free, no ads, no account, and open source (GPL-3.0).
 Guarda o aspeto das peças deste print (já corrigido) para ler melhor os próximos.	Saves how the pieces in this (corrected) screenshot look, to read the next ones better.
+Humano	Human
+Humano em fase inicial	Human: early access
 Há uma versão nova do Gambito: {}. Carrega em "Atualizar" no menu.	A new version of Gambito is out: {}. Press "Update" in the menu.
 Há uma versão nova: usa o botão Atualizar no menu.	A new version is out: use the Update button in the menu.
 Idioma	Language
@@ -294,7 +306,9 @@ Joga a abertura toda de memória, sem erros nem dicas.	Play the whole opening fr
 Joga a abertura toda de memória.	Play the whole opening from memory.
 Joga contra a engine até promoveres o peão.	Play against the engine until you promote the pawn.
 Joga contra a engine, que defende o melhor que sabe, até dares mate.	Play against the engine, which defends as well as it can, until you mate.
+Joga o melhor que sabe, dentro do Elo que escolheres.	Plays as well as it can within the rating you choose.
 Joga um lance.	Make a move.
+Joga, e também erra, como uma pessoa do Elo que escolheres. Ainda em fase inicial.	Plays, and makes mistakes, like a person of the rating you choose. Still in early access.
 Jogam as brancas	White to move
 Jogam as brancas. Encontra o melhor lance.	White to move. Find the best move.
 Jogam as pretas	Black to move
@@ -362,7 +376,7 @@ Memoriza!	Memorise!
 Memória	Memory
 Memória de peões	Pawn Recall
 Mexes uma peça e abres a linha de outra que estava atrás dela. Ficam duas ameaças num só lance: a da peça que se mexeu e a da que ficou a descoberto.\n\nNo exemplo, o bispo come a dama em a8 e, ao sair da coluna e, a torre dá xeque ao rei.	You move one piece and open the line of another one behind it. That makes two threats in a single move: the piece that moved and the one it uncovered.\n\nIn the example, the bishop takes the queen on a8 and, by leaving the e-file, lets the rook give check.
-Mostrar as 3 melhores jogadas	Show the 3 best moves
+Mostrar sugestões	Show suggestions
 Movimento suave nos ecrãs, botões e peças. Desliga para reduzir o movimento.	Smooth motion on screens, buttons and pieces. Turn it off to reduce motion.
 Muito longo	Very long
 Mármore	Marble
@@ -399,6 +413,7 @@ Não é isso.	Not that one.
 Não é mate	Not mate
 O Gambito foi instalado com sucesso no teu computador.	Gambito was installed successfully on your computer.
 O Gambito foi removido	Gambito was removed
+O Humano está a pensar…	The Human is thinking…
 O Lichess pediu para esperar. Tenta daqui a um minuto.	Lichess asked us to wait. Try again in a minute.
 O Lichess respondeu com o erro {}.	Lichess answered with error {}.
 O PGN tem {} partidas: escolhe uma.	The PGN has {} games: pick one.
@@ -427,12 +442,14 @@ Os atalhos não foram criados: {}	The shortcuts were not created: {}
 Os dois lados	Both sides
 Ouro	Gold
 Outra vez	Again
+Outras {} jogadas: {}	{} other moves: {}
 Ouvir	Listen
 PGN copiado para a área de transferência.	PGN copied to the clipboard.
 Parecido com o Gambito do Rei, mas com o cavalo já em c3 a proteger e4. É um dos gambitos mais jogados online.\n\nSe as pretas comem em f4, e5 ataca o cavalo, e ele não tem boa casa: tem de voltar para g8.\n\nTens o centro e várias peças à frente; a seguir, d4 e Bxf4. A resposta certa das pretas era d5 no terceiro lance, a lutar pelo centro.	Like the King's Gambit, but with the knight already on c3 protecting e4. It is one of the most played gambits online.\n\nIf Black takes on f4, e5 hits the knight and it has no good square: it must go back to g8.\n\nYou have the centre and a big lead in development; d4 and Bxf4 come next. Black's right answer was d5 on move three, fighting for the centre.
 Pares	Pairs
 Partida anterior	Previous game
 Partida carregada: {} lances. A avaliar…	Game loaded: {} moves. Reviewing…
+Partida contra o Humano	Game against the Human
 Partida contra {}	Game against {}
 Partida de {} lances.	A {}-move game.
 Partida equilibrada: as duas cores jogaram com precisão parecida.	A balanced game: both sides played with similar accuracy.
@@ -442,6 +459,8 @@ Partida pronta.	Game ready.
 Partida seguinte	Next game
 Partidas jogadas no Gambito	Games played in Gambito
 Pasta de instalação	Install folder
+Pessoas	People
+Pessoas com este Elo	People of this rating
 Peão avançado	Advanced pawn
 Peça desprotegida	Hanging piece
 Peça pendurada	Hanging Piece
@@ -454,7 +473,6 @@ Posição atualizada.	Position updated.
 Posição carregada do FEN.	Position loaded from the FEN.
 Posição editada.	Position edited.
 Posição lida do print. Se houver peças mal lidas, corrige-as com o editor.	Position read from the screenshot. If any pieces were misread, fix them with the editor.
-A afinar: posição {} de {}	Refining: position {} of {}
 Posição {} de {}	Position {} of {}
 Poucas peças, muita precisão	Few pieces, great precision
 Praticar	Practise
@@ -607,10 +625,10 @@ Voltar aos jogos	Back to the games
 Voltar à lição	Back to the lesson
 Voltar à partida	Back to the game
 Volume	Volume
+Vê até {} lances à frente. Quanto mais fundo, mais certa é a nota de cada lance, e mais tempo demora.	Looks up to {} moves ahead. The deeper it goes, the more accurate each rating is, and the longer it takes.
 Vê na análise onde a partida mudou.	See in the review where the game turned.
 Vê o cavalo saltar e repete o mesmo caminho, pela mesma ordem.	Watch the knight jump, then repeat the same path in the same order.
 Vê três lances à frente	See three moves ahead
-Vê até {} lances à frente. Quanto mais fundo, mais certa é a nota de cada lance, e mais tempo demora.	Looks up to {} moves ahead. The deeper it goes, the more accurate each rating is, and the longer it takes.
 Xeque	Check
 Xeque duplo	Double check
 Xeque-mate	Checkmate
@@ -643,6 +661,7 @@ desistência	resignation
 dá xeque	gives check
 dá xeque-mate	gives checkmate
 empate por acordo	agreement
+escala do Lichess	Lichess scale
 grelhas	grids
 há peões na primeira ou na última fila	there are pawns on the first or last rank
 lance ilegal	illegal move

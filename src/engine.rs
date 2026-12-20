@@ -6,6 +6,8 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Condvar, Mutex};
+use shakmaty::{CastlingMode, Chess, Move, Square};
+use crate::human;
 
 /// An engine the installer (src/setup.rs) puts in `engines\` next to Gambito.exe, downloaded from its official
 /// release. scripts/fetch-engines.ps1 fetches the same files for development builds and tests.
@@ -49,10 +51,17 @@ pub fn path(k: &Known) -> PathBuf {
 /// An engine process uses 100–250 MB: it starts with its first job and quits after this long without work.
 const IDLE: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// The move that led to a position: people answer it.
+pub type Last = Option<(Square, Square)>;
+
 pub enum Job {
     Play { fen: String, elo: u32 },
     /// depth 0: no cap (`go infinite`, until the next job arrives; send Stop to end it)
     Hint { fen: String, depth: u32, children: Vec<(String, String, u8)> }, // every legal move: (uci, fen after it, 0 normal / 1 mate / 2 other game end)
+    /// a move like a person's (human.rs); `seed`: for the dice
+    Human { pos: Chess, last: Last, elo: u32, seed: u64 },
+    /// what people play here, and what it is worth
+    People { pos: Chess, last: Last, elo: u32 },
     /// ends an uncapped hint search
     Stop,
 }
@@ -68,11 +77,17 @@ pub enum Reply {
     Play { fen: String, uci: String },
     /// `depth`: the depth the lines come from (an uncapped hint sends one of these per depth)
     Hint { fen: String, depth: u32, lines: Vec<Line> },
+    /// every move with the odds that people play it; the likeliest three and the best one, judged: centipawns and the line
+    /// (the best first); and what the second best is worth
+    People { fen: String, odds: Vec<(Move, f32)>, judged: Vec<Scored>, second: Option<i32> },
     /// one position of a game review (see `Reviewer`); None if it has no moves. `last`: no deeper one will follow
     Eval { fen: String, ev: Option<Ev>, last: bool },
     /// the engine process could not start or died
     Dead(String),
 }
+
+/// A line the engine looked at: centipawns for the side to move clamped to +-1000, and its moves.
+pub type Scored = (i32, Vec<String>);
 
 /// (centipawns for the side to move clamped to +-1000, best move, centipawns of the 2nd best move)
 pub type Ev = (i32, String, Option<i32>);
@@ -212,8 +227,13 @@ fn to_ev(lines: &[(i32, String)], others: &[(i32, String)]) -> Option<Ev> {
 
 /// One position at a depth (at most `ms`): its best lines (score, first move), none if it has no moves; None if the engine died.
 fn evaluate(stdin: &mut ChildStdin, lines: &mut Lines, fen: &str, depth: u32, ms: u32) -> Option<Vec<(i32, String)>> {
-    let _ = writeln!(stdin, "position fen {fen}\ngo depth {depth} movetime {ms}");
-    let mut cur: [Option<(i32, String)>; 2] = [None, None];
+    Some(search(stdin, lines, fen, &format!("depth {depth} movetime {ms}"))?.into_iter().map(|(cp, mut pv)| (cp, pv.swap_remove(0))).collect())
+}
+
+/// The best lines of a position, as many as MultiPV was set to; None if the engine died.
+fn search(stdin: &mut ChildStdin, lines: &mut Lines, fen: &str, go: &str) -> Option<Vec<Scored>> {
+    let _ = writeln!(stdin, "position fen {fen}\ngo {go}");
+    let mut cur: [Option<Scored>; human::LOOK] = Default::default();
     while let Some(Ok(l)) = lines.next() {
         if l.starts_with("bestmove") {
             return Some(cur.into_iter().flatten().collect());
@@ -223,12 +243,31 @@ fn evaluate(stdin: &mut ChildStdin, lines: &mut Lines, fen: &str, depth: u32, ms
         let get = |k: &str| t.iter().position(|x| *x == k);
         let (Some(sc), Some(pv)) = (get("score"), get("pv")) else { continue };
         let idx: usize = get("multipv").and_then(|m| t[m + 1].parse().ok()).unwrap_or(1);
-        if !(1..=2).contains(&idx) { continue; }
+        if !(1..=cur.len()).contains(&idx) { continue; }
         let v: i32 = t[sc + 2].parse().unwrap_or(0);
         let cp = if t[sc + 1] == "mate" { if v > 0 { 1000 } else { -1000 } } else { v.clamp(-1000, 1000) };
-        cur[idx - 1] = Some((cp, t[pv + 1].to_string()));
+        cur[idx - 1] = Some((cp, t[pv + 1..].iter().take(2).map(|s| s.to_string()).collect()));
     }
     None
+}
+
+/// The engine at its best, to judge moves: `n` lines at a time.
+fn judge(stdin: &mut ChildStdin, caps: &Caps, n: usize) {
+    if caps.limit { let _ = writeln!(stdin, "setoption name UCI_LimitStrength value false"); }
+    if caps.skill { let _ = writeln!(stdin, "setoption name Skill Level value 20"); }
+    if caps.multipv { let _ = writeln!(stdin, "setoption name MultiPV value {n}"); }
+}
+
+pub fn uci(m: &Move) -> String { m.to_uci(CastlingMode::Standard).to_string() }
+
+/// What each of these moves gives away against the best of them, in winning chances (0..100), at a quick look.
+fn given_away(stdin: &mut ChildStdin, lines: &mut Lines, caps: &Caps, fen: &str, moves: &[(Move, f32)]) -> Option<Vec<f64>> {
+    judge(stdin, caps, moves.len());
+    let names: Vec<String> = moves.iter().map(|m| uci(&m.0)).collect();
+    let seen = search(stdin, lines, fen, &format!("depth 6 searchmoves {}", names.join(" ")))?;
+    let win = |cp: i32| crate::win_pct(cp as f64);
+    let best = seen.iter().map(|s| win(s.0)).fold(0.0, f64::max);
+    Some(names.iter().map(|n| seen.iter().find(|s| s.1[0] == *n).map_or(0.0, |s| best - win(s.0))).collect())
 }
 
 pub struct Engine {
@@ -265,7 +304,7 @@ impl Engine {
                     Job::Play { fen, elo } => {
                         // Strength: native UCI_Elo when the engine has it, else Skill Level, else search depth.
                         // ponytail: the depth/skill mappings are rough guesses, tune if an engine feels off.
-                        let mut cmd = String::new();
+                        let mut cmd = if caps.multipv { "setoption name MultiPV value 1\n".to_string() } else { String::new() }; // a person's move needs more
                         let go = match caps.elo.filter(|_| caps.limit) {
                             Some((lo, hi)) if elo >= lo => {
                                 cmd += &format!("setoption name UCI_LimitStrength value true\nsetoption name UCI_Elo value {}\n", elo.min(hi));
@@ -375,6 +414,35 @@ impl Engine {
                         }
                         if ok {
                             let _ = out.send(Reply::Hint { fen, depth: reached, lines: best });
+                        }
+                    }
+                    Job::Human { pos, last, elo, seed } => {
+                        let t0 = std::time::Instant::now();
+                        let (fen, odds) = (crate::fen_of(&pos), human::likely(&pos, last, elo));
+                        if let Some(lost) = given_away(&mut stdin, &mut lines, &caps, &fen, &odds) {
+                            ok = true;
+                            let mut dice = crate::train::Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1); // spread out: a small seed would always give the favourite
+                            let mut roll = || (dice.next() >> 11) as f64 / (1u64 << 53) as f64;
+                            let k = human::pick(&human::weights(&odds, &lost, elo), roll());
+                            // an obvious move comes at once, a hard one takes longer
+                            let think = std::time::Duration::from_millis(500 + ((1.0 - odds[0].1 as f64) * (600.0 + 1600.0 * roll())) as u64);
+                            if let Ok(j) = rx.recv_timeout(think.saturating_sub(t0.elapsed())) { job = j; continue; }
+                            let _ = out.send(Reply::Play { fen, uci: uci(&odds[k].0) });
+                        }
+                    }
+                    Job::People { pos, last, elo } => {
+                        let (fen, odds) = (crate::fen_of(&pos), human::odds(&pos, last, elo));
+                        judge(&mut stdin, &caps, 2);
+                        if let Some(top) = search(&mut stdin, &mut lines, &fen, "depth 14 movetime 1500") {
+                            let mut names: Vec<String> = odds.iter().take(3).map(|m| uci(&m.0)).collect();
+                            if let Some(b) = top.first().filter(|b| !names.contains(&b.1[0])) { names.push(b.1[0].clone()); }
+                            judge(&mut stdin, &caps, names.len());
+                            if let Some(mut judged) = search(&mut stdin, &mut lines, &fen, &format!("depth 14 movetime 1500 searchmoves {}", names.join(" "))) {
+                                ok = true;
+                                judged.sort_by_key(|s| -s.0); // the best first
+                                let second = judged.first().and_then(|b| top.iter().find(|t| t.1[0] != b.1[0])).map(|t| t.0);
+                                let _ = out.send(Reply::People { fen, odds, judged, second });
+                            }
                         }
                     }
                     Job::Stop => ok = true, // whatever it stopped already ended above
@@ -495,6 +563,86 @@ mod tests {
                 _ => panic!(),
             }
         }
+    }
+
+    // After 7...Bb4+ people rated 1500 block the check, and for the engine that is not a mistake.
+    #[test]
+    fn people_and_what_their_moves_are_worth() {
+        let (tx, rx) = channel();
+        let e = Engine::new(&path(&known()[0]), tx, eframe::egui::Context::default());
+        let fen = "r1b1k2r/ppp2ppp/2n5/3qp3/1b2N3/3P1N2/PPP2PPP/R1BQK2R w KQkq - 1 8";
+        let pos: Chess = fen.parse::<shakmaty::fen::Fen>().unwrap().into_position(CastlingMode::Standard).unwrap();
+        let last = Some((Square::F8, Square::B4));
+        e.send(Job::People { pos: pos.clone(), last, elo: 1500 });
+        let Reply::People { odds, judged, .. } = rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap() else { panic!() };
+        assert_eq!(uci(&odds[0].0), "c2c3");
+        assert!(judged.len() >= 3 && judged.windows(2).all(|w| w[0].0 >= w[1].0));
+        let win = |s: &Scored| crate::win_pct(s.0 as f64);
+        assert!(win(&judged[0]) - win(judged.iter().find(|s| s.1[0] == "c2c3").unwrap()) < 15.0, "{judged:?}");
+        for seed in 0..4 { // and the same engine then plays like one of them
+            e.send(Job::Human { pos: pos.clone(), last, elo: 1500, seed });
+            let Reply::Play { uci: u, .. } = rx.recv_timeout(std::time::Duration::from_secs(60)).unwrap() else { panic!() };
+            assert!(odds.iter().any(|m| uci(&m.0) == u && m.1 > 0.01), "{u}");
+        }
+    }
+
+    // Does the Human give away as much as people of its rating? On positions nobody tuned it with (human\fresh.py):
+    // cargo test --release like_people -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn like_people() {
+        let text = std::fs::read_to_string("../human/runs/fresh.tsv").unwrap();
+        let rows: Vec<Vec<&str>> = text.lines().map(|l| l.split('\t').collect()).collect();
+        let all = Mutex::new(vec![[0f64; 7]; 7]);
+        std::thread::scope(|s| for t in 0..9 { let (rows, all) = (&rows, &all); s.spawn(move || {
+            let (_p, mut stdin, mut lines, caps) = start(&path(&known()[0]), 1, 32).unwrap();
+            for r in rows.iter().skip(t).step_by(9) {
+                let pos: Chess = r[0].parse::<shakmaty::fen::Fen>().unwrap().into_position(CastlingMode::Standard).unwrap();
+                let sq = |i: usize| r[1].get(i..i + 2).and_then(|s| s.parse::<Square>().ok());
+                let (real, band) = (r[2].parse::<u32>().unwrap(), (r[2].parse::<usize>().unwrap() - 1000) / 200);
+                let elo = real.min(human::MAX);
+                let odds = human::likely(&pos, sq(0).zip(sq(2)), elo);
+                let look = given_away(&mut stdin, &mut lines, &caps, r[0], &odds).unwrap();
+                judge(&mut stdin, &caps, 1);
+                let mut win = |go: String| crate::win_pct(search(&mut stdin, &mut lines, r[0], &go).unwrap().first().map_or(0, |s| s.0) as f64);
+                let best = win("depth 12".into());
+                let mut lost = |m: &str| (best - win(format!("depth 12 searchmoves {m}"))).max(0.0);
+                let (person, each) = (lost(r[3]), odds.iter().map(|m| lost(&uci(&m.0))).collect::<Vec<_>>());
+                let (w, raw) = (human::weights(&odds, &look, elo), human::weights(&odds, &vec![0.0; odds.len()], elo));
+                let mean = |w: &[f64], f: &dyn Fn(usize) -> f64| w.iter().enumerate().map(|(i, w)| w * f(i)).sum::<f64>() / w.iter().sum::<f64>();
+                let top = (0..w.len()).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap();
+                let v = [1.0, person, mean(&w, &|i| each[i]), mean(&raw, &|i| each[i]), (person >= 20.0) as u8 as f64, mean(&w, &|i| (each[i] >= 20.0) as u8 as f64), (uci(&odds[top].0) == r[3]) as u8 as f64];
+                for (a, b) in all.lock().unwrap()[band].iter_mut().zip(v) { *a += b; }
+            }
+        }); });
+        println!("rating  lost a move: person, Human, (network alone)  big mistakes: person, Human  favourite = person's move");
+        for (b, v) in all.lock().unwrap().iter().enumerate() { let n = v[0]; println!("{}  {:.2} {:.2} ({:.2})  {:.1}% {:.1}%  {:.1}%", 1000 + b * 200, v[1] / n, v[2] / n, v[3] / n, 100.0 * v[4] / n, 100.0 * v[5] / n, 100.0 * v[6] / n); }
+    }
+
+    // Whole games of the Human against itself, the way the app asks for its moves (a few minutes):
+    // cargo test --release whole_games -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn whole_games() {
+        use shakmaty::Position;
+        std::thread::scope(|s| for (g, elo) in [1000, 1200, 1500, 1800, 2000, 2200].into_iter().enumerate() { s.spawn(move || {
+            let (tx, rx) = channel();
+            let e = Engine::new(&path(&known()[0]), tx, eframe::egui::Context::default());
+            let (mut pos, mut last, mut sans, mut slowest) = (Chess::default(), None, vec![], 0);
+            let mut seen = std::collections::HashMap::new();
+            while !pos.is_game_over() && pos.halfmoves() < 100 && sans.len() < 400 && *seen.entry(crate::book::key(&pos)).and_modify(|n| *n += 1).or_insert(1) < 3 {
+                let t0 = std::time::Instant::now();
+                e.send(Job::Human { pos: pos.clone(), last, elo, seed: (g as u64 + 1) * 7919 + sans.len() as u64 * 104_729 });
+                let Reply::Play { fen, uci: u } = rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap() else { panic!() };
+                assert_eq!(fen, crate::fen_of(&pos));
+                slowest = slowest.max(t0.elapsed().as_millis());
+                let m = shakmaty::uci::UciMove::from_ascii(u.as_bytes()).unwrap().to_move(&pos).unwrap(); // panics if illegal
+                last = m.from().map(|f| (f, crate::dest(&m)));
+                sans.push(shakmaty::san::SanPlus::from_move(pos.clone(), m.clone()).to_string());
+                pos = pos.play(m).unwrap();
+            }
+            println!("{elo}: {} moves, {}, slowest {slowest} ms: {}", sans.len().div_ceil(2), if pos.is_checkmate() { "mate" } else { "drawn or cut" }, sans.join(" "));
+        }); });
     }
 
     // A missing executable must report Dead instead of hanging the game.

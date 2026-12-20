@@ -40,6 +40,10 @@ These are Gambito's own work, under its GPL-3.0. Nothing in them was copied or t
 
 ## Data
 
+- **The human-like network** (`assets/human.net`): Gambito's own work, trained from scratch for it. It learned from
+  rated games of the [Lichess open database](https://database.lichess.org) (November 2026, tested on October 2026),
+  public domain (CC0). No other network or engine was used to train it. The file holds only the network's numbers: no games
+  and no player names.
 - **Openings** (`assets/openings/*.tsv`): [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings),
   public domain (CC0).
 - **Puzzles** (`assets/puzzles.tsv.gz`): a selection of about 10,000 puzzles from the

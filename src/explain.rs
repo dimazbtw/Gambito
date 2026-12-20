@@ -80,6 +80,12 @@ fn hanging(b: &Board, c: Color) -> Vec<(Square, Role)> {
     v
 }
 
+/// Does the move take something, give check or threaten a piece? Then it answers why the one before it was bad.
+pub fn bites(pos: &Chess, mv: &Move) -> bool {
+    let after = pos.clone().play(mv.clone()).unwrap();
+    mv.is_capture() || after.is_check() || threats(after.board(), pos.turn()).iter().any(|t| t.0 == crate::dest(mv))
+}
+
 /// Returns (SAN, explanation, position after the move).
 pub fn explain(pos: &Chess, mv: &Move) -> (String, String, Chess) {
     let mover = pos.turn();

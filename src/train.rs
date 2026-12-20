@@ -752,7 +752,7 @@ impl App {
 
     /// The game kept on the board (live, or put aside while training): its position, move count and a title.
     pub(crate) fn kept_game(&self) -> Option<(Chess, usize, bool, String, String)> {
-        let opp = || tr!("Partida contra {}", self.engines[self.opp].name);
+        let opp = || self.versus();
         let describe = |loaded: &Option<crate::GameInfo>, both: bool, n: usize| -> (String, String) {
             match loaded {
                 Some(i) if !i.result.is_empty() => (format!("{} vs {}", i.white, i.black), tr!("{} lances · {}", n, i.result)),
