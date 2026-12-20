@@ -62,6 +62,8 @@ pub enum Job {
     Human { pos: Chess, last: Last, elo: u32, seed: u64 },
     /// what people play here, and what it is worth
     People { pos: Chess, last: Last, elo: u32 },
+    /// a wrong move in an opening and the right one: what is each worth?
+    Why { fen: String, moves: [String; 2] },
     /// ends an uncapped hint search
     Stop,
 }
@@ -80,6 +82,8 @@ pub enum Reply {
     /// every move with the odds that people play it; the likeliest three and the best one, judged: centipawns and the line
     /// (the best first); and what the second best is worth
     People { fen: String, odds: Vec<(Move, f32)>, judged: Vec<Scored>, second: Option<i32> },
+    /// the two moves of `Job::Why`, judged (the best first), each with the reply to it
+    Why { fen: String, moves: [String; 2], judged: Vec<Scored> },
     /// one position of a game review (see `Reviewer`); None if it has no moves. `last`: no deeper one will follow
     Eval { fen: String, ev: Option<Ev>, last: bool },
     /// the engine process could not start or died
@@ -443,6 +447,13 @@ impl Engine {
                                 let second = judged.first().and_then(|b| top.iter().find(|t| t.1[0] != b.1[0])).map(|t| t.0);
                                 let _ = out.send(Reply::People { fen, odds, judged, second });
                             }
+                        }
+                    }
+                    Job::Why { fen, moves } => {
+                        judge(&mut stdin, &caps, 2);
+                        if let Some(judged) = search(&mut stdin, &mut lines, &fen, &format!("depth 10 searchmoves {} {}", moves[0], moves[1])) {
+                            ok = true;
+                            let _ = out.send(Reply::Why { fen, moves, judged });
                         }
                     }
                     Job::Stop => ok = true, // whatever it stopped already ended above

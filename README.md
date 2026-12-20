@@ -19,8 +19,10 @@ lessons, play human-like opponents or engines at any strength, and see where you
   kept and open at once the next time. Try other moves at any point: step back and you are in the game again.
 - **Puzzles**: about 10,000 puzzles picked around your rating: one new each day, a random mix, or by type (mates,
   winning material, phases of the game), with hints and the solution explained.
-- **Lessons**: 43 short lessons on a path: tactics, mates, endgames, openings, the popular gambits (Queen's, King's,
-  Alien, Stafford...) and the main defences, each with examples and practice.
+- **Openings**: 41 gambits and defences (Evans, Fried Liver, Stafford, Najdorf, Caro-Kann, King's Indian...), each
+  as the lines you will really meet, with the share of games that reach them. Learn a line move by move, then practise
+  it from memory; known lines come back for review after 1, 3, 7, 14, 30 and 60 days.
+- **Lessons**: 17 short lessons on a path: tactics, mates, endgames and opening principles, each with examples and practice.
 - **Games**: 11 short games for board vision and memory: recall the pawns, follow a knight's route, play blindfold,
   spot the check, a mate sprint, spot what changed, legal or illegal, a hanging-piece cash-out, safe squares, colour
   queens and pairs.

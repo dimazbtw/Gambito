@@ -78,13 +78,15 @@ tag such as `v1.0.0` to also publish the Release with the installer.
   to respect the API limits. Variants (Chess960, etc.) are skipped.
 - Diagnostic mode (to check the interface without touching the screen): `GAMBITO_SHOT=file.png` saves a picture of
   the window and quits; `GAMBITO_PGN=file.pgn`, `GAMBITO_TAB=0..9` (0 Play, 1 Analyse, 2 Game review, 3 Puzzles,
-  4 Learn, 5 Home, 6 Games, 9 Settings), `GAMBITO_VIEW=n` (a state of that screen: a way in of Analyse, a puzzle, a lesson
+  4 Learn, 5 Home, 6 Games, 7 Openings, 9 Settings), `GAMBITO_VIEW=n` (a state of that screen: a way in of Analyse, a puzzle, a lesson
   on the path, a section of Settings, a menu of the board), `GAMBITO_LESSON=n` (with `GAMBITO_PRACTICE=1` the practice starts) and `GAMBITO_SIZE=1280x820`
   choose what to show; `GAMBITO_PANEL=0..2` (Moves, Suggestions, Review) and `GAMBITO_HINT_ELO=1000..2600` set the
   board panel and the suggestions' strength; `GAMBITO_GAME=0..10` opens a mini-game, and with `GAMBITO_GAMEBOT=1` a
   test player answers right every 0.35 s and prints the score to stderr; `GAMBITO_CC="lichess:name"` (or `chesscom:name`) searches a user's games on start; `GAMBITO_MARKS="e2e4:0 d5:2"` draws
   right-button arrows and squares (the number is the colour: plain, Shift, Ctrl, Alt); `GAMBITO_MOVES="f3 e5 g4 Qh4"` plays those moves on the board (both sides);
-  `GAMBITO_SOLVE=right|wrong|show` plays the puzzle by itself (right, with a mistake first, or showing the solution).
+  `GAMBITO_SOLVE=right|wrong|show` plays the puzzle by itself (right, with a mistake first, or showing the solution);
+  `GAMBITO_OPENING=evans` opens an opening, `evans.a3` learns its line 3 (from 0), `evans.t3` practises it and `evans.j`
+  plays it against the Human (with `GAMBITO_SOLVE=right|wrong` the line plays itself).
   To keep your own progress untouched, point `APPDATA` at a test folder.
   Windows opened with `GAMBITO_SHOT` or `GAMBITO_MOUSE` (any value) sit off the screen, don't take the focus and ignore
   the real mouse; use `GAMBITO_MOUSE=none` with `GAMBITO_PERF=1` to measure the idle CPU cleanly (it must be 0%).
@@ -106,8 +108,12 @@ tag such as `v1.0.0` to also publish the Release with the installer.
   Nothing animates forever, so an idle window draws nothing (0% CPU). `GAMBITO_PERF=1` prints, every second, the
   frames, the time of our drawing code and who asked for each repaint (by file:line), plus the startup timings.
 - **Screens**: `src/screens.rs` (the side menu, Home, the board with its panel, Analyse), `src/learn.rs` (the path, a
-  lesson, the puzzle types and the puzzle panel), `src/games.rs` and `src/settings.rs`. They share `panel_head`,
+  lesson, the puzzle types and the puzzle panel), `src/openings.rs` (Openings: the list, an opening's lines, learning and reviewing them), `src/games.rs` and `src/settings.rs`. They share `panel_head`,
   `panel_parts`, `over_card` and `list_row`. The design they follow was approved as an HTML prototype first.
+- **Openings**: `assets/openings.json` and `assets/i18n/en-openings.tsv` are made by the generator in `../aberturas`
+  (`node lines.cjs <id>` finds the lines with Stockfish and the human-moves network; the words, in Portuguese and English,
+  are in `words/*.cjs`; `node build.cjs` checks them and writes both files). A line is reviewed after 1, 3, 7, 14, 30
+  and 60 days. The old gambit and defence lessons became openings: a finished one counts as a known line (`from_lessons`).
 - **Start-up**: the openings and the puzzles are read on two threads while the window is being made; pictures
   (`src/art.rs`) are decoded the first time they are drawn.
 - **Motion** (`src/motion.rs`): short (mostly under 300 ms) and ease-out; things that move across the screen glide with

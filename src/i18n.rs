@@ -68,7 +68,7 @@ fn table(i: usize) -> &'static HashMap<String, &'static str> {
     static EN: OnceLock<HashMap<String, &'static str>> = OnceLock::new();
     static NONE: OnceLock<HashMap<String, &'static str>> = OnceLock::new();
     match i {
-        1 => EN.get_or_init(|| parse(include_str!("../assets/i18n/en.tsv"))),
+        1 => EN.get_or_init(|| { let mut t = parse(include_str!("../assets/i18n/en-openings.tsv")); t.extend(parse(include_str!("../assets/i18n/en.tsv"))); t }),
         _ => NONE.get_or_init(HashMap::new),
     }
 }
@@ -112,7 +112,9 @@ mod tests {
             let name = f.file_name().to_string_lossy().to_string();
             if !name.ends_with(".rs") || name == "i18n.rs" { continue; }
             let src = std::fs::read_to_string(f.path()).unwrap();
-            let src = src.split("#[cfg(test)]").next().unwrap(); // tests keep Portuguese
+            // tests keep Portuguese: cut at the test module, not at any other #[cfg(test)] item
+            let cut = src.match_indices("#[cfg(test)]").find(|(i, _)| src[i + 12..].trim_start().starts_with("mod ")).map_or(src.len(), |(i, _)| i);
+            let src = &src[..cut];
             for pat in ["tl(\"", "tr!(\""] {
                 let mut rest = src;
                 while let Some(i) = rest.find(pat) {
@@ -142,6 +144,7 @@ mod tests {
         for l in crate::train::LESSONS { texts.extend([l.title, l.text, l.group].map(String::from)); }
         for p in crate::train::load_puzzles() { texts.extend(p.themes.iter().filter_map(|t| crate::train::theme_name(t)).map(String::from)); }
         texts.extend(crate::CLASSES.iter().map(|c| c.label().to_string()));
+        for o in crate::openings::all() { texts.extend(o.texts()); }
         for g in &crate::games::GAMES { texts.extend([g.name, g.blurb].map(String::from)); }
         texts.extend(crate::skin::BOARDS.iter().map(|b| b.name.to_string()));
         texts.extend((0..crate::skin::SET_COUNT).map(|k| crate::skin::set_name(k).to_string()));

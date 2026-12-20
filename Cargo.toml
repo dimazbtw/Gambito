@@ -1,6 +1,6 @@
 [package]
 name = "gambito"
-version = "1.3.2"
+version = "1.3.3"
 edition = "2024"
 description = "Tabuleiro de xadrez para treinar e analisar, com várias engines, sugestões explicadas e avaliação de partidas"
 license = "GPL-3.0-or-later"

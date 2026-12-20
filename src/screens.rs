@@ -132,6 +132,9 @@ impl App {
             9 => self.settings_page(ui, content),
             1 => self.analyse_screen(ui, content),
             4 if self.lesson.is_none() && !training => self.learn_page(ui, content),
+            7 if matches!(self.mode, Mode::Opening(_)) => self.board_screen(ui, content),
+            7 if self.ops.open.is_some() => self.opening_page(ui, content),
+            7 => page(ui, 1240.0, &mut |ui| self.openings_page(ui)),
             6 if self.game.is_some() => self.game_screen(ui, content),
             6 => page(ui, 1240.0, &mut |ui| self.games_page(ui)),
             3 if !matches!(&self.mode, Mode::Puzzle(r) if r.lesson.is_none()) || self.pz_hub => page(ui, 1240.0, &mut |ui| self.puzzles_page(ui)),
@@ -154,9 +157,10 @@ impl App {
         let mark = if wide { Rect::from_min_size(rect.min + Vec2::new(16.0, 15.0), Vec2::new(30.0, 34.0)) } else { Rect::from_min_size(rect.min + Vec2::new(17.0, 14.0), Vec2::new(34.0, 38.0)) };
         self.pic(&p, "mark", mark);
         if wide { p.text(Pos2::new(rect.left() + 54.0, rect.top() + 32.0), egui::Align2::LEFT_CENTER, "Gambito", f_brand(21.0), CREAM); }
-        let daily_open = self.progress.daily.is_none_or(|d| d.0 != today());
+        let daily_open = self.progress.daily.is_none_or(|d| d.0 != today()) as usize;
+        let due = self.op_due_all().len();
         let mut go = None;
-        let mut row = |app: &mut App, ui: &mut egui::Ui, y: f32, icon: &str, label: &str, target: u8, badge: bool| {
+        let mut row = |app: &mut App, ui: &mut egui::Ui, y: f32, icon: &str, label: &str, target: u8, badge: usize| {
             let r = Rect::from_min_size(Pos2::new(rect.left() + 8.0, y), Vec2::new(rect.width() - 16.0, 44.0));
             let resp = named(ui.interact(r, egui::Id::unique(("menu", target)), Sense::click()), label);
             let selected = app.tab == target || target == 1 && app.tab == 2;
@@ -164,16 +168,16 @@ impl App {
             let x = if wide { r.left() + 22.0 } else { r.center().x };
             app.icon(&p, icon, Rect::from_center_size(Pos2::new(x, r.center().y), Vec2::splat(28.0)), &resp);
             if wide { p.text(Pos2::new(r.left() + 48.0, r.center().y), egui::Align2::LEFT_CENTER, label, f_med(16.0), if selected || resp.hovered() { CREAM } else { TEXT2 }); }
-            if badge && wide {
+            if badge > 0 && wide {
                 let c = Pos2::new(r.right() - 18.0, r.center().y);
-                p.circle_filled(c, 10.0, GOLD);
-                p.text(c, egui::Align2::CENTER_CENTER, "1", f_semi(12.0), INK);
-            } else if badge { p.circle_filled(r.right_top() + Vec2::new(-10.0, 9.0), 4.0, GOLD); }
+                p.rect_filled(Rect::from_center_size(c, Vec2::new(if badge > 9 { 26.0 } else { 20.0 }, 20.0)), 10.0, GOLD);
+                p.text(c, egui::Align2::CENTER_CENTER, badge, f_semi(12.0), INK);
+            } else if badge > 0 { p.circle_filled(r.right_top() + Vec2::new(-10.0, 9.0), 4.0, GOLD); }
             if (if wide { resp } else { resp.on_hover_text(label) }).clicked() { go = Some(target); }
         };
         let mut y = rect.top() + 60.0;
-        for (icon, label, target, badge) in [("home", tl("Início"), 5, false), ("play", tl("Jogar"), 0, false), ("analyse", tl("Analisar"), 1, false), ("", "", 0, false),
-            ("puzzles", tl("Exercícios"), 3, daily_open), ("learn", tl("Aprender"), 4, false), ("games", tl("Jogos"), 6, false)] {
+        for (icon, label, target, badge) in [("home", tl("Início"), 5, 0), ("play", tl("Jogar"), 0, 0), ("analyse", tl("Analisar"), 1, 0), ("", "", 0, 0),
+            ("puzzles", tl("Exercícios"), 3, daily_open), ("l-openings", tl("Aberturas"), 7, due), ("learn", tl("Aprender"), 4, 0), ("games", tl("Jogos"), 6, 0)] {
             if icon.is_empty() {
                 p.hline(rect.left() + 16.0..=rect.right() - 16.0, y + 6.0, Stroke::new(1.0, Color32::from_rgb(42, 40, 37)));
                 y += 13.0;
@@ -182,7 +186,7 @@ impl App {
             row(self, ui, y, icon, label, target, badge);
             y += 44.0;
         }
-        row(self, ui, rect.bottom() - 80.0, "settings", tl("Definições"), 9, false);
+        row(self, ui, rect.bottom() - 80.0, "settings", tl("Definições"), 9, 0);
         if wide { p.text(Pos2::new(rect.left() + 16.0, rect.bottom() - 18.0), egui::Align2::LEFT_CENTER, format!("Gambito {}", update::VERSION), f_text(12.0), Color32::from_rgb(119, 115, 109)); }
         // a new version: the button that installs it (and its progress)
         let found = match self.upd() {
@@ -210,9 +214,10 @@ impl App {
                 if t == 3 { self.pz_hub = true; }
                 if t == 4 && self.tab == 4 { self.leave_lesson(); }
                 // a lesson left open comes back, if its board was taken by something else meanwhile
-                if t == 4 && self.tab != 4 && matches!(&self.mode, Mode::Free | Mode::Puzzle(PuzzleRun { lesson: None, .. })) && let Some(l) = self.lesson { self.open_lesson(l); }
+                if t == 4 && self.tab != 4 && matches!(&self.mode, Mode::Free | Mode::Opening(_) | Mode::Puzzle(PuzzleRun { lesson: None, .. })) && let Some(l) = self.lesson { self.open_lesson(l); }
                 if t == 1 { self.an_view = 0; }
                 if t == 6 && self.tab == 6 { self.game = None; }
+                if t == 7 && self.tab == 7 { self.leave_openings(); }
                 self.tab = t;
             }
             None => {}
@@ -256,16 +261,21 @@ impl App {
     fn board_screen(&mut self, ui: &mut egui::Ui, content: Rect) {
         let (area, panel) = Self::split(content);
         self.board_column(ui, area);
-        match self.tab { 3 => self.puzzle_panel(ui, panel), 4 => self.lesson_panel(ui, panel), _ => self.side_panel(ui, panel) }
+        match self.tab { 3 => self.puzzle_panel(ui, panel), 7 => self.run_panel(ui, panel), 4 => self.lesson_panel(ui, panel), _ => self.side_panel(ui, panel) }
+    }
+
+    /// The place of a board with nothing around it.
+    pub(crate) fn lone_board(area: Rect) -> Rect {
+        let side = ((area.width().min(area.height()) / 8.0).floor() * 8.0).max(240.0);
+        let min = area.center() - Vec2::splat(side / 2.0);
+        Rect::from_min_size(Pos2::new(min.x.round(), min.y.round()), Vec2::splat(side))
     }
 
     fn board_column(&mut self, ui: &mut egui::Ui, area: Rect) {
         if !matches!(self.tab, 0 | 2) {
-            // puzzles and lessons: only the board
-            let side = ((area.width().min(area.height()) / 8.0).floor() * 8.0).max(240.0);
-            let board = Rect::from_center_size(area.center(), Vec2::splat(side));
-            let board = Rect::from_min_size(Pos2::new(board.left().round(), board.top().round()), board.size());
-            ui.scope_builder(egui::UiBuilder::new().max_rect(board), |ui| self.board_ui(ui, side));
+            // puzzles, lessons and openings: only the board
+            let board = Self::lone_board(area);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(board), |ui| self.board_ui(ui, board.width()));
             if let Mode::Puzzle(r) = &self.mode && r.done {
                 ui.painter().rect_stroke(board, 4.0, Stroke::new(3.0, if r.failed { NEG } else { POS }), egui::StrokeKind::Outside);
             }
@@ -1063,6 +1073,8 @@ impl App {
 
         let daily_open = self.progress.daily.is_none_or(|d| d.0 != today());
         if self.entry(ui, 68.0, "puzzles", tl("Exercícios"), tl("Puzzles do Lichess por tema, com dicas e a solução explicada."), if daily_open { tl("1 novo") } else { "" }) { self.pz_hub = true; self.tab = 3; }
+        let due = self.op_due_all().len();
+        if self.entry(ui, 68.0, "l-openings", tl("Aberturas"), tl("Gambitos e defesas, linha a linha, contra o que as pessoas jogam."), &if due > 0 { tr!("{} para rever", due) } else { String::new() }) { self.ops = Default::default(); self.back_to_game(); self.tab = 7; }
         let next = self.next_lesson().map_or(tl("Todas as lições concluídas").into(), |l| tr!("Próxima lição: {}", tl(LESSONS[l].title)));
         if self.entry(ui, 68.0, "learn", tl("Aprender"), &next, &format!("{}/{}", self.lessons_done(), LESSONS.len())) { self.lesson = None; self.tab = 4; }
         if self.entry(ui, 68.0, "games", tl("Jogos"), &tr!("{} jogos curtos de visão, memória e cálculo.", games::GAMES.len()), "") { self.tab = 6; }

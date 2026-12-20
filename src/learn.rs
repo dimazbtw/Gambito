@@ -15,16 +15,16 @@ pub(crate) const TYPES: [(&str, [(&str, &str, &str, Role); 4]); 3] = [
         ("endgame", "Final", "Poucas peças, muita precisão", Role::King), ("rookEndgame", "Final de torres", "O final mais frequente", Role::Rook)]),
 ];
 
-/// The lesson chosen on the path: which, the moves to play on its small board or a position with its drawings, and since when.
-pub(crate) type Preview = (usize, Vec<(Chess, Move, String)>, Chess, Vec<Mark>, f64);
+/// The lesson chosen on the path: which, the position on its small board and its drawings.
+pub(crate) type Preview = (usize, Chess, Vec<Mark>);
 
 /// The chapters of Aprender, in order, with their icon.
-pub(crate) const CHAPTERS: [(&str, &str); 6] = [("Táticas", "l-tactics"), ("Mates", "l-mates"), ("Finais", "l-endgames"), ("Aberturas", "l-openings"), ("Gambitos", "g-crash"), ("Defesas", "g-mines")];
+pub(crate) const CHAPTERS: [(&str, &str); 4] = [("Táticas", "l-tactics"), ("Mates", "l-mates"), ("Finais", "l-endgames"), ("Aberturas", "l-openings")];
 
 /// "1 492"
 fn thousands(n: usize) -> String { if n < 1000 { n.to_string() } else { format!("{}\u{a0}{:03}", n / 1000, n % 1000) } }
 
-/// The piece on a lesson's square: the one that does the work (in an opening, the one that moves last).
+/// The piece on a lesson's square: the one that does the work.
 fn lesson_role(l: usize) -> Role {
     match LESSONS[l].id {
         "fork" | "doubleCheck" | "hangingPiece" | "smotheredMate" => Role::Knight,
@@ -32,10 +32,7 @@ fn lesson_role(l: usize) -> Role {
         "skewer" | "deflection" | "backRankMate" | "kr" => Role::Rook,
         "kp" => Role::King,
         "promotion" | "opening" => Role::Pawn,
-        _ => match LESSONS[l].practice {
-            Practice::Line(moves, _) => match moves.rsplit(' ').next().unwrap().as_bytes()[0] { b'N' => Role::Knight, b'B' => Role::Bishop, b'R' => Role::Rook, b'Q' => Role::Queen, b'K' | b'O' => Role::King, _ => Role::Pawn },
-            _ => Role::Queen,
-        },
+        _ => Role::Queen,
     }
 }
 
@@ -151,9 +148,8 @@ impl App {
         let Mode::Puzzle(r) = &self.mode else { return };
         let (idx, step, failed, done, delta, lesson, rated, hinted) = (r.idx, r.step, r.failed, r.done, r.delta, r.lesson, r.rated, r.hinted);
         let (busy, wrong, showing) = (r.next_at.is_some() || r.showing, r.undo_at.is_some(), r.showing);
-        let line = self.puzzles[idx].rating == 0; // an opening, played from memory
         let (icon, title) = match lesson {
-            Some(l) => ("learn", if line { tl(LESSONS[l].title).to_string() } else { format!("{}  {}/{}", tl(LESSONS[l].title), self.lesson_count(l).min(goal(l)), goal(l)) }),
+            Some(l) => ("learn", format!("{}  {}/{}", tl(LESSONS[l].title), self.lesson_count(l).min(goal(l)), goal(l))),
             None if r.daily => ("daily", tl("Puzzle do dia").into()),
             None => ("puzzles", self.pz_theme.and_then(|t| TYPES.iter().flat_map(|c| &c.1).find(|x| x.0 == t)).map_or(tl("Aleatório"), |t| tl(t.1)).into()),
         };
@@ -163,13 +159,13 @@ impl App {
         let white = self.me == Color::White;
         let d = delta.map(|d| format!("  {d:+.0}")).unwrap_or_default();
         let (pose, said, text) = if done && !failed {
-            (if self.progress.streak >= 5 || line { "festa" } else { "feliz" }, format!("{}{d}", tl("Resolvido!")), if line { tl("Já sabes esta abertura de memória.") } else if rated { tl("Boa. O rating sobe.") } else { tl("Já tinhas feito este puzzle: não conta para o rating.") })
-        } else if done && showing { ("pensa", format!("{}{d}", tl("Fica para a próxima")), if line { tl("Revê a linha e tenta outra vez.") } else { tl("Revê a solução em baixo e tenta outro.") }) }
+            (if self.progress.streak >= 5 { "festa" } else { "feliz" }, format!("{}{d}", tl("Resolvido!")), if rated { tl("Boa. O rating sobe.") } else { tl("Já tinhas feito este puzzle: não conta para o rating.") })
+        } else if done && showing { ("pensa", format!("{}{d}", tl("Fica para a próxima")), tl("Revê a solução em baixo e tenta outro.")) }
         else if done { ("normal", format!("{}{d}", if hinted > 0 { tl("Resolvido, com ajuda") } else { tl("Resolvido, com erros") }), tl("Chegaste lá, mas não conta como resolvido à primeira.")) }
         else if wrong { ("surpresa", tl("Não é isso.").into(), tl("Tenta outra vez.")) }
         else if busy && step == 0 { ("normal", tl("O adversário joga…").into(), "") }
         else if step > 1 { ("feliz", tl("Certo! Continua.").into(), if white { tl("Encontra o próximo lance das brancas.") } else { tl("Encontra o próximo lance das pretas.") }) }
-        else { ("normal", if white { tl("Jogas com as brancas") } else { tl("Jogas com as pretas") }.into(), if line { tl("Joga a abertura toda de memória.") } else { tl("Encontra o melhor lance.") }) };
+        else { ("normal", if white { tl("Jogas com as brancas") } else { tl("Jogas com as pretas") }.into(), tl("Encontra o melhor lance.")) };
         let face = match (lesson.is_some(), pose) {
             (true, "festa") => "p-festa", (true, "feliz") => "p-feliz", (true, "pensa") => "p-pensa", (true, "surpresa") => "p-surpresa", (true, _) => "p-normal",
             (_, "festa") => "m-festa", (_, "feliz") => "m-feliz", (_, "pensa") => "m-pensa", (_, "surpresa") => "m-surpresa", _ => "m-normal",
@@ -178,13 +174,13 @@ impl App {
             s.coach(ui, face, |ui| { bubble_title(ui, None, &said); if !text.is_empty() { ui.add(egui::Label::new(egui::RichText::new(text).size(14.5)).wrap()); } });
             ui.add_space(14.0);
             if done { s.solution(ui, idx); }
-            if !line { s.puzzle_stats(ui); }
+            s.puzzle_stats(ui);
         }, &mut |s, ui| {
             let w = ui.available_width();
             if done {
-                let again = line || lesson.is_some_and(|l| s.lesson_done(l));
+                let again = lesson.is_some_and(|l| s.lesson_done(l));
                 match lesson {
-                    Some(l) if again => { if gold_btn(ui, if failed { tl("Tentar outra vez") } else { tl("Voltar à lição") }, None, Vec2::new(w, 46.0)) { if failed && line { s.start_practice(l); } else if failed { s.next_puzzle(lesson); } else { s.open_lesson(l); } } }
+                    Some(l) if again => { if gold_btn(ui, if failed { tl("Tentar outra vez") } else { tl("Voltar à lição") }, None, Vec2::new(w, 46.0)) { if failed { s.next_puzzle(lesson); } else { s.open_lesson(l); } } }
                     None if s.progress.daily.is_some_and(|d| d.0 == today()) && matches!(&s.mode, Mode::Puzzle(r) if r.daily) => { if gold_btn(ui, tl("Mais puzzles"), None, Vec2::new(w, 46.0)) { s.pz_hub = true; } }
                     _ => { if gold_btn(ui, tl("Próximo puzzle"), None, Vec2::new(w, 46.0)) { s.next_puzzle(lesson); } }
                 }
@@ -195,7 +191,7 @@ impl App {
                 if dark_btn(ui, if hinted == 0 { tl("Dica") } else { tl("Mais uma dica") }, Some(Ico::Bulb), size, false) { s.puzzle_hint(); }
                 if dark_btn(ui, tl("Ver solução"), Some(Ico::Play), size, false) { s.puzzle_solution(); }
             });
-            ui.label(text_(if line { tl("Com dica ou solução, a linha não conta.") } else { tl("Com dica ou solução, o puzzle não conta como resolvido.") }));
+            ui.label(text_(tl("Com dica ou solução, o puzzle não conta como resolvido.")));
         });
     }
 
@@ -207,7 +203,6 @@ impl App {
         card(ui, |ui| {
             ui.label(semi(tl("Solução"), 15.0));
             ui.add(egui::Label::new(med(text_moves, 15.0).color(GOLD)).wrap());
-            if rating == 0 { return; }
             if self.mvs.len() > 1 {
                 let (san, why, _) = explain(self.pos_at(1), &self.mvs[1]);
                 ui.add_space(2.0);
@@ -362,7 +357,7 @@ impl App {
 
     /// What the lesson chosen on the path is about.
     fn lesson_card(&mut self, ui: &mut egui::Ui, l: usize) {
-        if self.preview.as_ref().is_none_or(|p| p.0 != l) { let (line, pos, marks) = self.lesson_preview(l); self.preview = Some((l, line, pos, marks, self.time + 0.4)); }
+        if self.preview.as_ref().is_none_or(|p| p.0 != l) { let (pos, marks) = self.lesson_preview(l); self.preview = Some((l, pos, marks)); }
         let n = self.lesson_count(l);
         let (done, practice) = (self.lesson_done(l), matches!(LESSONS[l].practice, Practice::Puzzles(..)));
         self.coach(ui, "p-explica", |ui| {
@@ -374,10 +369,9 @@ impl App {
         ui.add_space(12.0);
         let s = ui.available_width().min((ui.available_height() - 70.0).max(160.0));
         let (r, resp) = ui.allocate_exact_size(Vec2::splat(s), Sense::click());
-        let Some((_, line, pos, marks, t0)) = self.preview.take() else { return };
-        if line.is_empty() { self.mini_board(&ui.painter_at(r), r, &pos, pos.turn() == Color::Black, None, &marks); }
-        else { let flip = line.len() % 2 == 0; self.replay(&ui.painter_at(r), r, &line, self.time - t0, 1.0, flip); }
-        self.preview = Some((l, line, pos, marks, t0));
+        let Some((_, pos, marks)) = self.preview.take() else { return };
+        self.mini_board(&ui.painter_at(r), r, &pos, pos.turn() == Color::Black, None, &marks);
+        self.preview = Some((l, pos, marks));
         ui.add_space(14.0);
         let go = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
@@ -437,7 +431,6 @@ impl App {
             Practice::Puzzles(..) => tr!("Resolve {} puzzles deste tema, sem erros nem dicas.", goal(l)),
             Practice::Endgame(_, Goal::Mate) => tl("Joga contra a engine, que defende o melhor que sabe, até dares mate.").into(),
             Practice::Endgame(_, Goal::Promote) => tl("Joga contra a engine até promoveres o peão.").into(),
-            Practice::Line(..) => tl("Joga a abertura toda de memória, sem erros nem dicas.").into(),
         };
         let face = if step == self.example_step(l) && step > 0 { "p-truque" } else if last && step > 0 { "p-ideia" } else { "p-explica" };
         let to = std::cell::Cell::new(None); // the part asked for, by the dots or the buttons

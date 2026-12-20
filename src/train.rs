@@ -61,6 +61,7 @@ pub struct Progress {
     pub history: Vec<f64>,            // rating after each puzzle (last 60)
     pub daily: Option<(u64, bool)>,   // (day, solved) of the puzzle of the day
     pub games: HashMap<String, f64>,  // best score of each mini-game (games.rs)
+    pub openings: crate::openings::Records, // the lines learned (openings.rs)
 }
 
 fn progress_path() -> Option<std::path::PathBuf> {
@@ -72,11 +73,13 @@ impl Progress {
         let v: serde_json::Value = progress_path().and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let n = |k: &str| v[k].as_u64().unwrap_or(0) as u32;
+        let lessons = v["lessons"].as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), x.as_u64().unwrap_or(0) as u32)).collect()).unwrap_or_default();
         Progress {
+            openings: serde_json::from_value(v["openings"].clone()).unwrap_or_else(|_| crate::openings::from_lessons(&lessons)),
             rating: v["rating"].as_f64().unwrap_or(1200.0),
             solved: n("solved"), failed: n("failed"), streak: n("streak"), best_streak: n("best_streak"),
             seen: v["seen"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
-            lessons: v["lessons"].as_object().map(|o| o.iter().map(|(k, x)| (k.clone(), x.as_u64().unwrap_or(0) as u32)).collect()).unwrap_or_default(),
+            lessons,
             history: v["history"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default(),
             daily: v["daily"].as_array().and_then(|a| Some((a.first()?.as_u64()?, a.get(1)?.as_bool()?))),
             games: v["games"].as_object().map(|o| o.iter().filter_map(|(k, x)| Some((k.clone(), x.as_f64()?))).collect()).unwrap_or_default(),
@@ -88,7 +91,7 @@ impl Progress {
             "rating": self.rating, "solved": self.solved, "failed": self.failed, "streak": self.streak,
             "best_streak": self.best_streak, "seen": self.seen, "lessons": self.lessons, "history": self.history,
             "daily": self.daily.map(|(d, s)| serde_json::json!([d, s])),
-            "games": self.games,
+            "games": self.games, "openings": self.openings,
         });
         if let Some(p) = progress_path() {
             if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
@@ -139,7 +142,7 @@ impl Rng {
 
 /// A puzzle near `target` rating with the theme, not played before. The window widens until one is found.
 pub fn pick(puzzles: &[Puzzle], seen: &[String], theme: Option<&str>, target: f64, rng: &mut Rng) -> Option<usize> {
-    let fits = |p: &Puzzle| p.rating > 0 && theme.map_or(true, |t| p.themes.iter().any(|x| x == t));
+    let fits = |p: &Puzzle| theme.map_or(true, |t| p.themes.iter().any(|x| x == t));
     for (w, allow_seen) in [(100.0, false), (200.0, false), (400.0, false), (9999.0, false), (9999.0, true)] {
         let c: Vec<usize> = (0..puzzles.len())
             .filter(|&i| fits(&puzzles[i]) && (puzzles[i].rating as f64 - target).abs() <= w && (allow_seen || !seen.contains(&puzzles[i].id)))
@@ -162,8 +165,6 @@ pub enum Practice {
     Puzzles(&'static str, u32),
     /// Play this position against the engine until the goal.
     Endgame(&'static str, Goal),
-    /// Play an opening's moves (the last one is the player's); and how many of them are on the board at each step of the text.
-    Line(&'static str, &'static [usize]),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -247,84 +248,6 @@ pub const LESSONS: &[Lesson] = &[
         text: "1. Ocupa o centro com peões (e4, d4).\n2. Desenvolve cavalos e bispos antes de mexer a dama.\n3. Faz o roque cedo para pôr o rei em segurança.\n4. Não mexas a mesma peça duas vezes sem razão.\n5. Liga as torres.\n\nDepois pratica com puzzles da abertura: armadilhas e táticas que aparecem logo nos primeiros lances.",
         example: Some(("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", &[("e2", "e4", 1), ("g1", "f3", 1), ("f1", "c4", 1), ("e1", "g1", 1)])),
         practice: Practice::Puzzles("opening", 1600) },
-    Lesson { id: "queensGambit", group: "Gambitos", title: "Gambito da Dama",
-        text: "Ofereces o peão de c4 para tirar o peão preto do centro. Quase não é um sacrifício: se as pretas o comerem, vais recuperá-lo com calma, e o centro fica teu.\n\nSe elas tentarem guardar o peão com b5, ataca a cadeia com a4 antes que ela fique firme.\n\nTrocados os peões, Df3 ataca a torre de a8 pela diagonal aberta, e as pretas perdem uma peça. É por isso que, neste gambito, o melhor é devolver o peão.",
-        example: None, practice: Practice::Line("d4 d5 c4 dxc4 e3 b5 a4 c6 axb5 cxb5 Qf3", &[3, 7, 11]) },
-    Lesson { id: "kingsGambit", group: "Gambitos", title: "Gambito do Rei",
-        text: "A abertura dos românticos do século XIX. Dás o peão de f para dominar o centro e abrir a coluna f contra o rei preto.\n\nO cavalo em f3 impede o xeque da dama em h4. Se as pretas seguram o peão com g5, ataca logo a cadeia com h4.\n\nO cavalo salta para e5, o bispo aponta a f7 e o centro é teu. Mas atenção: o teu rei também ficou sem um peão à frente, por isso desenvolve depressa.",
-        example: None, practice: Practice::Line("e4 e5 f4 exf4 Nf3 g5 h4 g4 Ne5 Nf6 Bc4 d5 exd5 Bd6 d4", &[3, 7, 15]) },
-    Lesson { id: "evansGambit", group: "Gambitos", title: "Gambito Evans",
-        text: "Na Abertura Italiana, b4 oferece um peão para afastar o bispo preto. O que ganhas é tempo: c3 ataca o bispo e prepara d4.\n\nCom c3 e d4, abres o centro enquanto o rei preto ainda está em e8.\n\nFaz o roque sem pressa de recuperar os peões. Db3, e5 e Ba3 são as ideias seguintes: todas apontam ao rei que ficou no meio.",
-        example: None, practice: Practice::Line("e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O", &[7, 11, 13]) },
-    Lesson { id: "scotchGambit", group: "Gambitos", title: "Gambito Escocês",
-        text: "Abres o centro com d4 e, em vez de recuperares o peão, desenvolves o bispo para c4. É um gambito seguro, bom para começar.\n\nSe o cavalo preto sai para f6, e5 ataca-o. A resposta certa das pretas é d5, a atacar o teu bispo ao mesmo tempo.\n\nO bispo vai para b5, crava o cavalo de c6, e o teu cavalo recupera o peão em d4. Ficas com jogo ativo e sem material a menos.",
-        example: None, practice: Practice::Line("e4 e5 Nf3 Nc6 d4 exd4 Bc4 Nf6 e5 d5 Bb5 Ne4 Nxd4", &[7, 9, 13]) },
-    Lesson { id: "danishGambit", group: "Gambitos", title: "Gambito Dinamarquês",
-        text: "Dois peões por desenvolvimento. Começas com d4 e, quando as pretas comem, ofereces outro com c3.\n\nDeixa-as comer e põe o bispo em c4, a olhar para f7.\n\nOs teus dois bispos apontam ao rei preto em diagonais abertas, e as pretas ainda não desenvolveram nada. A melhor defesa delas é devolver um peão com d5, para respirar.",
-        example: None, practice: Practice::Line("e4 e5 d4 exd4 c3 dxc3 Bc4 cxb2 Bxb2", &[5, 7, 9]) },
-    Lesson { id: "viennaGambit", group: "Gambitos", title: "Gambito Vienense",
-        text: "Parecido com o Gambito do Rei, mas com o cavalo já em c3 a proteger e4. É um dos gambitos mais jogados online.\n\nSe as pretas comem em f4, e5 ataca o cavalo, e ele não tem boa casa: tem de voltar para g8.\n\nTens o centro e várias peças à frente; a seguir, d4 e Bxf4. A resposta certa das pretas era d5 no terceiro lance, a lutar pelo centro.",
-        example: None, practice: Practice::Line("e4 e5 Nc3 Nf6 f4 exf4 e5 Ng8 Nf3", &[5, 7, 9]) },
-    Lesson { id: "smithMorra", group: "Gambitos", title: "Gambito Smith-Morra",
-        text: "Uma arma contra a Defesa Siciliana. Em vez das linhas longas, abres o centro com d4 e ofereces um peão com c3.\n\nO cavalo recupera em c3 e ficas com as colunas c e d abertas para as torres.\n\nO plano é simples e sempre o mesmo: bispo em c4, roque, dama em e2 e torre em d1, a fazer pressão na coluna d.",
-        example: None, practice: Practice::Line("e4 c5 d4 cxd4 c3 dxc3 Nxc3 Nc6 Nf3 d6 Bc4 e6 O-O Nf6 Qe2", &[5, 7, 15]) },
-    Lesson { id: "alienGambit", group: "Gambitos", title: "Alien Gambit",
-        text: "Nasceu na internet, contra a Defesa Caro-Kann. Em vez de trocares os cavalos, saltas para g5, a olhar para f7.\n\nQuando o peão de h6 te ataca, sacrificas o cavalo em f7. O rei preto tem de o comer e fica a descoberto no meio do tabuleiro.\n\nDepois, Cf3 ameaça logo um xeque em e5. Se as pretas cravam esse cavalo com Bg4, ele salta na mesma: dá xeque e ataca o bispo. Para a engine, as pretas estão melhor se se defenderem bem, mas em partidas rápidas é muito difícil.",
-        example: None, practice: Practice::Line("e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nf6 Ng5 h6 Nxf7 Kxf7 Nf3 Bg4 Ne5+", &[9, 11, 15]) },
-    Lesson { id: "friedLiver", group: "Gambitos", title: "Ataque Fígado Frito",
-        text: "Na Defesa dos Dois Cavalos, o cavalo em g5 e o bispo em c4 atacam juntos a casa f7. As pretas têm de jogar d5.\n\nSe elas recapturam em d5 com o cavalo, sacrificas o teu em f7, e o rei tem de sair.\n\nDf3+ dá xeque e ataca o cavalo de d5. O rei vai para e6 para o defender, e Cc3 junta mais um atacante. Com as pretas, evita tudo isto com Ca5 em vez de recapturar.",
-        example: None, practice: Practice::Line("e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3", &[7, 11, 15]) },
-    Lesson { id: "budapestGambit", group: "Gambitos", title: "Gambito Budapeste",
-        text: "Com as pretas, contra d4 e c4. Ofereces o peão de e5 e o cavalo salta para g4, para o recuperar.\n\nTodas as peças atacam e5: os dois cavalos e a dama em e7. O bispo dá xeque em b4 pelo caminho.\n\nE há uma armadilha famosa. Se as brancas comem o bispo com o peão de a3, o cavalo dá mate em d3: o peão de e2 está cravado pela dama e não o pode comer.",
-        example: None, practice: Practice::Line("d4 Nf6 c4 e5 dxe5 Ng4 Bf4 Nc6 Nf3 Bb4+ Nbd2 Qe7 a3 Ngxe5 axb4 Nd3#", &[4, 12, 16]) },
-    Lesson { id: "englundGambit", group: "Gambitos", title: "Gambito Englund",
-        text: "Respondes a d4 com e5, logo no primeiro lance. Não é uma abertura sólida, mas tem uma armadilha em que muita gente cai.\n\nA dama sai para e7, dá xeque em b4 e come em b2. Agora as brancas têm de jogar Cc3.\n\nSe, em vez disso, atacam a dama com Bc3, o teu bispo crava-o em b4. Depois das trocas em c3, a dama dá mate em c1. Se as brancas conhecem a armadilha, ficam melhor: usa-o em partidas rápidas.",
-        example: None, practice: Practice::Line("d4 e5 dxe5 Nc6 Nf3 Qe7 Bf4 Qb4+ Bd2 Qxb2 Bc3 Bb4 Qd2 Bxc3 Qxc3 Qc1#", &[2, 10, 16]) },
-    Lesson { id: "staffordGambit", group: "Gambitos", title: "Gambito Stafford",
-        text: "Na Defesa Russa, deixas o peão de e5 e ofereces a troca de cavalos. Em troca, as tuas peças saem muito depressa.\n\nO bispo em c5 e o cavalo em f6 apontam a f2, o ponto fraco das brancas.\n\nSe as brancas cravam o cavalo com Bg5, come em e4 na mesma! Quem leva a tua dama recebe mate com os dois bispos e o cavalo. Contra uma boa defesa ficas com um peão a menos, por isso usa-o em partidas rápidas.",
-        example: None, practice: Practice::Line("e4 e5 Nf3 Nf6 Nxe5 Nc6 Nxc6 dxc6 d3 Bc5 Bg5 Nxe4 Bxd8 Bxf2+ Ke2 Bg4#", &[6, 10, 16]) },
-    Lesson { id: "benkoGambit", group: "Gambitos", title: "Gambito Benko",
-        text: "Um gambito de paciência. As pretas dão o peão de b para abrir as colunas a e b na ala da dama.\n\nCom o bispo em a6, se as brancas jogam e4, trocas os bispos e o rei delas perde o roque.\n\nO bispo vai para g7, e as torres para a8 e b8. A pressão sobre os peões de a2 e b2 dura a partida toda, até no final.",
-        example: None, practice: Practice::Line("d4 Nf6 c4 c5 d5 b5 cxb5 a6 bxa6 Bxa6 Nc3 d6 e4 Bxf1 Kxf1 g6", &[6, 10, 16]) },
-    Lesson { id: "albinGambit", group: "Gambitos", title: "Contragambito Albin",
-        text: "A resposta agressiva ao Gambito da Dama: as pretas respondem a um gambito com outro.\n\nO peão de d4 crava-se no campo das brancas e incomoda o desenvolvimento delas. O lance natural, e3, é um erro.\n\nÉ a armadilha de Lasker: o peão chega a f2 com xeque e come em g1. Promove a cavalo, não a dama, porque o cavalo dá xeque!",
-        example: None, practice: Practice::Line("d4 d5 c4 e5 dxe5 d4 e3 Bb4+ Bd2 dxe3 Bxb4 exf2+ Ke2 fxg1=N+", &[4, 6, 14]) },
-    Lesson { id: "sicilian", group: "Defesas", title: "Defesa Siciliana",
-        text: "A resposta mais jogada a e4. Em vez de copiares o peão do centro, controlas d4 a partir do lado.\n\nQuando as brancas abrem com d4, trocas o teu peão de c por um peão central. Ficas com a coluna c aberta e dois peões no centro contra um.\n\nEsta é a variante Najdorf: a6 tira a casa b5 às peças brancas e prepara b5. Muitas vezes há roques opostos e ataques dos dois lados.",
-        example: None, practice: Practice::Line("e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6", &[2, 6, 10]) },
-    Lesson { id: "french", group: "Defesas", title: "Defesa Francesa",
-        text: "Sólida e de contra-ataque. Com e6 preparas d5, e o centro fica logo em disputa.\n\nSe as brancas avançam para e5, ataca a base da cadeia de peões com c5.\n\nO cavalo em c6 e a dama em b6 fazem pressão sobre d4. O ponto fraco é o bispo de c8, preso atrás do peão de e6: procura trocá-lo ou tirá-lo mais tarde.",
-        example: None, practice: Practice::Line("e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6", &[4, 6, 10]) },
-    Lesson { id: "caroKann", group: "Defesas", title: "Defesa Caro-Kann",
-        text: "Das defesas mais seguras contra e4. Com c6 apoias d5 sem prender o bispo de c8, ao contrário da Francesa.\n\nTrocas em e4 e o bispo sai logo para f5, a atacar o cavalo.\n\nSe as brancas avançam o peão de h, abre a casa h7 para o bispo com h6. Depois: cavalo em d7, o outro em f6, e6 e roque.",
-        example: None, practice: Practice::Line("e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6", &[4, 8, 12]) },
-    Lesson { id: "scandinavian", group: "Defesas", title: "Defesa Escandinava",
-        text: "A mais direta: atacas o peão de e4 logo no primeiro lance. Há pouca teoria para decorar.\n\nA dama recaptura e, quando o cavalo a ataca, vai para a5, onde está segura e crava o cavalo se o peão de d2 sair.\n\nCom c6 a dama ganha uma saída e o centro fica firme. O bispo de c8 sai para f5 ou g4 antes de jogares e6.",
-        example: None, practice: Practice::Line("e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6", &[2, 6, 10]) },
-    Lesson { id: "pirc", group: "Defesas", title: "Defesa Pirc",
-        text: "Deixas as brancas ocuparem o centro, para o atacares depois com as peças.\n\nO bispo vai para g7 e olha para o centro pela diagonal grande.\n\nCom o rei em segurança, rompe com e5 ou c5. Não esperes demasiado: sem esse contra-ataque, as brancas ficam com espaço a mais.",
-        example: None, practice: Practice::Line("e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7 Be2 O-O", &[4, 8, 10]) },
-    Lesson { id: "petrov", group: "Defesas", title: "Defesa Russa",
-        text: "Em vez de defenderes o peão de e5, atacas o de e4. Também se chama Petrov e é muito sólida.\n\nAtenção: não comas em e4 logo a seguir, porque De2 ganha material. Primeiro expulsa o cavalo com d6.\n\nSó depois recuperas o peão. Com d5 o teu cavalo fica firme no centro e a posição é simétrica e segura.",
-        example: None, practice: Practice::Line("e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5", &[4, 6, 10]) },
-    Lesson { id: "queensDeclined", group: "Defesas", title: "Gambito da Dama Recusado",
-        text: "A resposta clássica ao Gambito da Dama: não comes o peão, seguras o centro com e6.\n\nSe as brancas cravam o teu cavalo com Bg5, o bispo em e7 desfaz a cravada.\n\nFazes o roque e tens uma posição sem fraquezas. Depois, o cavalo vai para d7, e o avanço c5 liberta as tuas peças.",
-        example: None, practice: Practice::Line("d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O", &[4, 8, 10]) },
-    Lesson { id: "slav", group: "Defesas", title: "Defesa Eslava",
-        text: "Defendes d5 com o peão de c, para deixares a diagonal do bispo de c8 aberta.\n\nCom os cavalos cá fora, podes mesmo comer em c4 e ameaçar b5. Por isso as brancas costumam responder com a4.\n\nO bispo sai para f5 antes de jogares e6. É a grande vantagem da Eslava sobre o Gambito da Dama Recusado.",
-        example: None, practice: Practice::Line("d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5", &[4, 8, 10]) },
-    Lesson { id: "kingsIndian", group: "Defesas", title: "Defesa Índia do Rei",
-        text: "Contra d4, para quem gosta de atacar. Deixas as brancas fazerem um centro enorme e pões o bispo em g7.\n\nFazes o roque primeiro: o rei fica seguro antes de o centro abrir.\n\nAgora e5. Se as brancas fecham o centro com d5, o plano é avançar o peão de f e atacar o rei delas.",
-        example: None, practice: Practice::Line("d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5", &[6, 10, 12]) },
-    Lesson { id: "nimzoIndian", group: "Defesas", title: "Defesa Nimzo-Índia",
-        text: "Das mais respeitadas contra d4. O bispo crava o cavalo em b4 e impede as brancas de jogarem e4.\n\nFazes o roque e manténs a escolha: podes trocar em c3 e deixar às brancas peões dobrados.\n\nCom d5 e c5 atacas o centro pelos dois lados, com todas as peças a sair com facilidade.",
-        example: None, practice: Practice::Line("d4 Nf6 c4 e6 Nc3 Bb4 e3 O-O Bd3 d5 Nf3 c5", &[6, 8, 12]) },
-    Lesson { id: "grunfeld", group: "Defesas", title: "Defesa Grünfeld",
-        text: "Uma defesa moderna: ofereces o centro às brancas para o bombardeares a seguir.\n\nTrocas o cavalo em c3 e as brancas ficam com um centro grande, mas que precisa de ser defendido.\n\nO bispo em g7 já ataca d4. O peão em c5 e o cavalo em c6 juntam-se a seguir. Se o centro branco cair, estás melhor.",
-        example: None, practice: Practice::Line("d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5 e4 Nxc3 bxc3 Bg7", &[6, 10, 12]) },
-    Lesson { id: "dutch", group: "Defesas", title: "Defesa Holandesa",
-        text: "Contra d4, f5 controla a casa e4 e mostra logo a intenção: atacar na ala do rei.\n\nO cavalo em f6 e o peão em e6 seguram o centro. Cuidado com a diagonal de e8 a h5: o teu rei perdeu um peão de proteção.\n\nDepois do roque, a dama costuma ir para e8 e h5, e o ataque começa. É uma defesa ambiciosa e com mais risco.",
-        example: None, practice: Practice::Line("d4 f5 g3 Nf6 Bg2 e6 Nf3 Be7 O-O O-O", &[2, 6, 10]) },
 ];
 
 // ---------- how they are played (learn.rs draws it) ----------
@@ -361,7 +284,7 @@ pub(crate) fn shown_themes(themes: &[String]) -> Vec<&str> {
 /// The position a puzzle asks about, after the opponent's move, and that move.
 pub(crate) fn puzzle_start(p: &Puzzle) -> (Chess, Option<(Square, Square)>) {
     let start = parse_fen(&p.fen).unwrap_or_default();
-    match uci_move(&p.moves[0], &start).filter(|_| p.rating > 0) {
+    match uci_move(&p.moves[0], &start) {
         Some(m) => { let last = m.from().map(|f| (f, dest(&m))); (start.play(m).unwrap(), last) }
         None => (start, None),
     }
@@ -371,7 +294,7 @@ pub(crate) fn puzzle_start(p: &Puzzle) -> (Chess, Option<(Square, Square)>) {
 pub(crate) fn solution(p: &Puzzle) -> String {
     let (start, _) = puzzle_start(p);
     let mut pos = start.clone();
-    let sans: Vec<String> = p.moves.iter().skip((p.rating > 0) as usize).map_while(|u| {
+    let sans: Vec<String> = p.moves.iter().skip(1).map_while(|u| {
         let m = uci_move(u, &pos)?;
         let after = pos.clone().play(m.clone()).ok()?;
         Some(SanPlus::from_move(std::mem::replace(&mut pos, after), m).to_string())
@@ -394,6 +317,7 @@ impl App {
             Mode::Example => false,
             Mode::Puzzle(r) => live && !r.done && !r.showing && r.next_at.is_none() && r.undo_at.is_none(),
             Mode::Drill(d) => live && d.done.is_none(),
+            Mode::Opening(r) => live && r.can_move(),
         }
     }
 
@@ -403,7 +327,7 @@ impl App {
         self.mode = Mode::Free;
         self.snapshot = None;
         self.marks.clear();
-        if matches!(self.tab, 3 | 4) { self.tab = 0; }
+        if matches!(self.tab, 3 | 4 | 7) { self.tab = 0; }
     }
 
     /// Keeps the game on the board aside before a puzzle or lesson takes it.
@@ -423,7 +347,7 @@ impl App {
     }
 
     /// Puts a training position on the board (no history, nobody thinking).
-    fn set_board(&mut self, pos: Chess, me: Color, mode: Mode) {
+    pub(crate) fn set_board(&mut self, pos: Chess, me: Color, mode: Mode) {
         self.enter_training();
         self.pos = pos;
         self.reset_history();
@@ -470,20 +394,18 @@ impl App {
 
     pub(crate) fn start_puzzle(&mut self, idx: usize, lesson: Option<usize>, daily: bool) {
         let Some(pos) = parse_fen(&self.puzzles[idx].fen) else { return };
-        let line = self.puzzles[idx].rating == 0; // an opening: the last move is the player's
-        let me = if line && self.puzzles[idx].moves.len() % 2 == 1 { pos.turn() } else { !pos.turn() }; // the first move of a puzzle is the opponent's
+        let me = !pos.turn(); // the first move is the opponent's
         let id = self.puzzles[idx].id.clone();
-        let rated = !line && !self.progress.seen.contains(&id);
-        let next_at = (pos.turn() != me).then_some(self.time + 0.8);
+        let rated = !self.progress.seen.contains(&id);
+        let next_at = Some(self.time + 0.8);
         self.set_board(pos, me, Mode::Puzzle(PuzzleRun { idx, step: 0, checked: 0, failed: false, hinted: 0, done: false, delta: None, lesson, daily, rated, showing: false, next_at, undo_at: None }));
-        self.thinking = next_at.is_some();
+        self.thinking = true;
         self.pz_hub = false;
         if rated { self.progress.seen.push(id); self.progress.save(); }
     }
 
     /// A new puzzle: the lesson's theme, or the filter of the Exercícios screen, near the player's rating.
     pub(crate) fn next_puzzle(&mut self, lesson: Option<usize>) {
-        if let Some(l) = lesson.filter(|&l| matches!(LESSONS[l].practice, Practice::Line(..))) { return self.start_practice(l); }
         let (theme, target) = match lesson.map(|l| &LESSONS[l].practice) {
             Some(Practice::Puzzles(t, max)) => (Some(*t), self.progress.rating.min(*max as f64 - 150.0)),
             _ => (self.pz_theme, self.progress.rating),
@@ -620,24 +542,10 @@ impl App {
 
     /// Opens a lesson: its text in the panel and its example on the board.
     pub(crate) fn open_lesson(&mut self, l: usize) {
-        let Some(lesson) = LESSONS.get(l) else { return };
+        if l >= LESSONS.len() { return; }
         self.lesson = Some(l);
         self.tab = 4;
         self.step = 0;
-        if let Practice::Line(moves, at) = lesson.practice {
-            let all = line(moves);
-            let me = if all.len() % 2 == 1 { Color::White } else { Color::Black };
-            self.set_board(Chess::default(), me, Mode::Example);
-            for (before, m, san) in all {
-                self.pos = before.clone().play(m.clone()).unwrap();
-                self.hist.push((before, san));
-                self.mvs.push(m);
-                self.quality.push(None);
-            }
-            self.last = self.mvs.last().and_then(|m| m.from().map(|f| (f, dest(m))));
-            self.view = Some(0);
-            return self.play_to(at[0]);
-        }
         let (pos, marks) = self.example(l);
         let Some(pos) = pos else { return };
         let me = pos.turn();
@@ -678,36 +586,18 @@ impl App {
     pub(crate) fn lesson_step(&mut self, k: usize) {
         let Some(l) = self.lesson else { return };
         self.step = k;
-        if let Practice::Line(_, at) = LESSONS[l].practice { return self.play_to(at[k]); }
         self.marks = if k >= self.example_step(l) { self.example(l).1 } else { vec![] };
     }
 
-    /// The small board beside the path: the moves to play on it, or a position and its drawings.
-    pub(crate) fn lesson_preview(&self, l: usize) -> (Vec<(Chess, Move, String)>, Chess, Vec<Mark>) {
-        if let Practice::Line(moves, _) = LESSONS[l].practice { return (line(moves), Chess::default(), vec![]); }
+    /// The small board beside the path: a position and its drawings.
+    pub(crate) fn lesson_preview(&self, l: usize) -> (Chess, Vec<Mark>) {
         let (pos, marks) = self.example(l);
-        (vec![], pos.unwrap_or_default(), marks)
-    }
-
-    /// Plays the moves on the board one by one, up to position `n`.
-    pub(crate) fn play_to(&mut self, n: usize) {
-        let cur = self.view.unwrap_or(self.hist.len());
-        if !crate::motion::on() || n <= cur { self.playing = false; return self.goto(n); }
-        (self.playing, self.play_t, self.play_stop) = (true, self.time, n);
+        (pos.unwrap_or_default(), marks)
     }
 
     pub(crate) fn start_practice(&mut self, l: usize) {
         match LESSONS[l].practice {
             Practice::Puzzles(..) => self.next_puzzle(Some(l)),
-            Practice::Line(moves, _) => {
-                let id = LESSONS[l].id;
-                let idx = self.puzzles.iter().position(|p| p.rating == 0 && p.id == id).unwrap_or_else(|| {
-                    let moves = line(moves).iter().map(|(_, m, _)| m.to_uci(CastlingMode::Standard).to_string()).collect();
-                    self.puzzles.push(Puzzle { id: id.into(), fen: crate::fen_of(&Chess::default()), moves, rating: 0, themes: vec![] });
-                    self.puzzles.len() - 1
-                });
-                self.start_puzzle(idx, Some(l), false);
-            }
             Practice::Endgame(fen, goal) => {
                 let Some(pos) = parse_fen(fen) else { return };
                 let me = pos.turn();
@@ -792,45 +682,13 @@ mod tests {
         }
     }
 
-    /// The moves in the lessons are possible: the green arrows of the examples, and every opening.
+    /// The moves in the lessons are possible: the green arrows of the examples.
     #[test]
     fn lesson_moves_are_legal() {
         for l in LESSONS {
             if let Some((fen, arrows)) = l.example.filter(|_| l.id != "opening") { // its arrows are White's plan, not a sequence
                 for (a, b, _) in arrows.iter().filter(|x| x.2 == 1) { assert!(uci_move(&format!("{a}{b}"), &parse_fen(fen).unwrap()).is_some(), "{}: {a}{b}", l.id); }
             }
-            if let Practice::Line(moves, at) = l.practice {
-                let all = line(moves);
-                assert_eq!(all.len(), moves.split(' ').count(), "{}: stops at move {}", l.id, all.len() + 1);
-                for (before, m, san) in &all { assert_eq!(&SanPlus::from_move(before.clone(), m.clone()).to_string(), san, "{}", l.id); }
-                assert!(at.len() == l.text.split("\n\n").count() && at.is_sorted() && at.last() == Some(&all.len()), "{}", l.id);
-                let black = l.group == "Defesas" || ["budapestGambit", "englundGambit", "staffordGambit", "benkoGambit", "albinGambit"].contains(&l.id);
-                assert_eq!(all.len() % 2 == 0, black, "{}: the last move is the player's", l.id);
-            }
-        }
-    }
-
-    /// What the engine thinks of the last position of every opening: cargo test --release line_evals -- --ignored --nocapture
-    #[test]
-    #[ignore]
-    fn line_evals() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let r = crate::engine::Reviewer::new(&crate::engine::path(&crate::engine::known()[0]), 2, tx, crate::egui::Context::default());
-        let mut want = HashMap::new();
-        for l in LESSONS {
-            if let Practice::Line(moves, _) = l.practice {
-                let all = line(moves);
-                let (p, m, _) = all.last().unwrap();
-                want.insert(crate::fen_of(p), (l.id, m.to_uci(CastlingMode::Standard).to_string()));
-            }
-        }
-        r.add(want.keys().cloned().collect(), false);
-        let mut left = want.len();
-        while left > 0 {
-            let Ok(crate::engine::Reply::Eval { fen, ev, last }) = rx.recv() else { panic!() };
-            if !last { continue; }
-            left -= 1;
-            println!("{:?}: before the last move {:?}", want[&fen], ev);
         }
     }
 
@@ -855,7 +713,7 @@ mod tests {
 
     #[test]
     fn rating_moves_both_ways() {
-        let mut p = Progress { rating: 1200.0, solved: 0, failed: 0, streak: 0, best_streak: 0, seen: vec![], lessons: HashMap::new(), history: vec![], daily: None, games: HashMap::new() };
+        let mut p = Progress { rating: 1200.0, solved: 0, failed: 0, streak: 0, best_streak: 0, seen: vec![], lessons: HashMap::new(), history: vec![], daily: None, games: HashMap::new(), openings: HashMap::new() };
         assert!(p.record(1200, true) > 0.0);
         assert!(p.record(1200, false) < 0.0);
         assert_eq!((p.solved, p.failed, p.streak, p.best_streak), (1, 1, 0, 1));

@@ -17,6 +17,7 @@ mod settings;
 mod setup;
 mod skin;
 mod sound;
+mod openings;
 mod train;
 mod update;
 mod vision;
@@ -116,7 +117,7 @@ struct GameInfo { white: String, black: String, white_elo: Option<u32>, black_el
 struct Import { grid: vision::Grid, sils: vision::Sils, white_top: bool, white_to_move: bool, edit: bool } // edit: opened by the board editor, not from a screenshot
 
 /// What the board is being used for. Everything but Free is training (Exercícios / Aprender).
-enum Mode { Free, Puzzle(PuzzleRun), Drill(Drill), Example }
+enum Mode { Free, Puzzle(PuzzleRun), Drill(Drill), Example, Opening(openings::Run) }
 struct PuzzleRun {
     idx: usize,              // into App::puzzles
     step: usize,             // next move of the solution to be played
@@ -335,7 +336,17 @@ struct App {
     preview: Option<learn::Preview>, // ... and its small board
     lesson: Option<usize>,          // lesson open in Aprender
     step: usize,                    // which part of its text is being read
-    play_stop: usize,               // position where the automatic play stops
+    ops: openings::Pages,           // Aberturas: the opening open, the filters
+}
+
+/// What a worse move costs: the reply that punishes it, or the better move it misses.
+fn costs(pos: &Chess, m: &Move, best: &Move, reply: Option<&String>) -> String {
+    let (_, text, after) = explain(pos, m);
+    if after.is_game_over() { return text; }
+    match reply.and_then(|u| UciMove::from_ascii(u.as_bytes()).ok()?.to_move(&after).ok()).filter(|r| explain::bites(&after, r)) {
+        Some(r) => { let (san, why, _) = explain(&after, &r); format!("{} {why}", if pos.turn().is_white() { tr!("As pretas respondem com {}.", san) } else { tr!("As brancas respondem com {}.", san) }) }
+        None => { let (san, why, _) = explain(pos, best); format!("{} {why}", tr!("Deixa passar {}.", san)) }
+    }
 }
 
 fn fen_of(p: &Chess) -> String {
@@ -363,7 +374,7 @@ impl App {
             tx, ctx, engines, opp: 0, ana: 0, time: 0.0, anim: None, badge_t: (usize::MAX, 0.0), hints_t0: 0.0, enter: None, lift: (false, 0.0), back: None, mate_t: (usize::MAX, 0.0, false), board_rect: Rect::NOTHING, dev_mouse: 0,
             rx, tex: HashMap::new(), looks: skin::Looks::new(), tpl: None, picture: None, import: None, brush: None, loaded: None, pgn_text: String::new(), pgn_games: vec![], cc_user: String::new(), cc_query: String::new(),
             cc_games: vec![], cc_archives: vec![], cc_loaded: 0, cc_busy: false, cc_err: String::new(), cc_site: 0, tab_t: (u8::MAX, 0.0), net_tx, net_rx, marks: vec![], mark_from: None, promo: None, resigned: false, check_t: (usize::MAX, 0.0), my_games: load_my_games(),
-            mode: Mode::Free, snapshot: None, puzzles: puzzles.join().unwrap(), progress: train::Progress::load(), rng: train::Rng::new(), pz_theme: None, pz_hub: true, pz_left: HashMap::new(), pz_counts: None, learn_sel: None, preview: None, lesson: None, step: 0, play_stop: usize::MAX,
+            mode: Mode::Free, snapshot: None, puzzles: puzzles.join().unwrap(), progress: train::Progress::load(), rng: train::Rng::new(), pz_theme: None, pz_hub: true, pz_left: HashMap::new(), pz_counts: None, learn_sel: None, preview: None, lesson: None, step: 0, ops: Default::default(),
         };
         app.tab = 5; // opens on Início
         // choices kept in settings.json
@@ -422,6 +433,7 @@ impl App {
             match app.tab { 1 => app.an_view = v as u8, 3 => app.next_puzzle(None), 4 => app.learn_sel = Some(v), 9 => app.settings_at = Some(v), _ => { app.menu = v as u8; app.tab_t.0 = app.tab; } }
         }
         if update::due() { app.check_update(false); } // in the background, at most once a day
+        if let Ok(v) = std::env::var("GAMBITO_OPENING") { app.dev_opening(&v); }
         if let Some(l) = std::env::var("GAMBITO_LESSON").ok().and_then(|l| l.parse().ok()) { app.open_lesson(l); if std::env::var_os("GAMBITO_PRACTICE").is_some() { app.start_practice(l); } }
         // GAMBITO_MOVES="f3 e5 g4 Qh4": plays these moves (both sides) on the board
         if let Ok(moves) = std::env::var("GAMBITO_MOVES") {
@@ -460,6 +472,7 @@ impl App {
         match self.mode {
             Mode::Puzzle(_) => return self.puzzle_after_move(),
             Mode::Example => return,
+            Mode::Opening(_) => return self.op_after_move(),
             Mode::Drill(_) => if self.drill_after_move() { return },
             Mode::Free => {}
         }
@@ -523,11 +536,7 @@ impl App {
             let class = self.classify(shown, m, Some(&before), Some(&(-j.0, String::new(), None))).0;
             let (san, mut text, after) = explain(shown, m);
             if class >= Class::Inaccuracy && !after.is_game_over() { // what punishes it, or the better move it misses
-                let reply = j.1.get(1).and_then(|u| UciMove::from_ascii(u.as_bytes()).ok()?.to_move(&after).ok()).filter(|r| explain::bites(&after, r));
-                text = match reply {
-                    Some(r) => { let (san, why, _) = explain(&after, &r); format!("{} {why}", if stm.is_white() { tr!("As pretas respondem com {}.", san) } else { tr!("As brancas respondem com {}.", san) }) }
-                    None => format!("{} {}", tr!("Deixa passar {}.", best_san), explain(shown, &best.0).1),
-                };
+                text = costs(shown, m, &best.0, j.1.get(1));
             }
             Some(Hint { san, text, line: String::new(), ev: String::new(), white_cp: if stm.is_white() { j.0 } else { -j.0 }, role: m.role(), color: stm, from: m.from()?, to: dest(m), played: Some((*p, class)) })
         }).collect();
@@ -938,7 +947,7 @@ impl App {
     /// Per-move rating, requested right after each move so the icon shows up on the board.
     fn rate_last_move(&mut self) {
         let n = self.mvs.len();
-        if n == 0 || matches!(self.mode, Mode::Puzzle(_)) { return; } // puzzles mark right/wrong themselves
+        if n == 0 || matches!(self.mode, Mode::Puzzle(_) | Mode::Opening(_)) { return; } // puzzles and openings mark right/wrong themselves
         let todo: Vec<String> = [fen_of(self.pos_at(n - 1)), fen_of(&self.pos)].into_iter().filter(|f| !self.deep(f)).collect();
         if todo.is_empty() { self.rate(n - 1); } else { self.reviewer.add(todo, true); }
     }
@@ -1133,6 +1142,7 @@ impl App {
                     let shown = self.pos_at(self.view.unwrap_or(self.hist.len())).clone();
                     self.show_people(&shown, &odds, &judged, second);
                 }
+                Reply::Why { fen, moves, judged } => self.op_why(&fen, &moves, &judged),
                 Reply::Hint { fen, depth, lines } if !self.by_people() && fen == fen_of(self.pos_at(self.view.unwrap_or(self.hist.len()))) => {
                     let first = std::mem::take(&mut self.waiting_hint); // later replies are the same search, deeper
                     self.hint_at = depth;
@@ -1576,7 +1586,7 @@ impl eframe::App for App {
                 self.play_t = self.time;
                 let cur = self.view.unwrap_or(self.hist.len());
                 if cur < self.hist.len() { self.goto(cur + 1); }
-                if cur + 1 >= self.hist.len().min(self.play_stop) { self.playing = false; self.play_stop = usize::MAX; }
+                if cur + 1 >= self.hist.len() { self.playing = false; }
             }
         }
         self.poll_engines();
@@ -1586,6 +1596,7 @@ impl eframe::App for App {
         if self.hint_paused && on_board { self.hint_paused = false; self.request_hints(); }
         self.poll_update();
         self.tick_training();
+        self.tick_opening();
         // shortcuts: F = flip, Ctrl+V = paste screenshot, dropped file = import.
         // egui turns Ctrl+V into Paste(text) or PasteImage(picture), or into nothing at all when the clipboard
         // holds neither (then only the V key coming back up arrives): every case ends in paste_any / paste_image.
@@ -2308,6 +2319,7 @@ fn main() -> eframe::Result {
     // read while the window is being made
     let book = std::thread::spawn(|| timed("openings", book::Book::new));
     let puzzles = std::thread::spawn(|| timed("puzzles", train::load_puzzles));
+    std::thread::spawn(|| timed("opening lines", || { openings::all(); })); // Aberturas asks for them later: read by then
     let mut opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size(dev_size().unwrap_or([1366.0, 860.0])).with_min_inner_size([1000.0, 680.0]).with_active(!dev_window()).with_title("Gambito").with_icon(std::sync::Arc::new(timed("icon", app_icon))),
         ..Default::default()
